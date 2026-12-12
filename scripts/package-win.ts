@@ -1,9 +1,9 @@
-// Windows x64 打包：生成便携文件夹 release/XIUMI-AI-Studio-<版本>-win-x64/ 和同名 zip。
+// Windows x64 打包：生成便携文件夹 release/Xiora-AI-Studio-<版本>-win-x64/ 和同名 zip。
 //
 //   pnpm package:win
 //
 // 产物结构：
-//   XIUMI AI Studio.exe   Node.js 运行时（固定版本，校验 SHA-256）+ 启动脚本（Node 单文件应用 SEA）
+//   Xiora AI Studio.exe   Node.js 运行时（固定版本，校验 SHA-256）+ 启动脚本（Node 单文件应用 SEA）
 //   使用说明.txt / THIRD_PARTY_NOTICES.md
 //   app/server.cjs        服务端（esbuild 打包，含全部 JS 依赖）
 //   app/dist/             前端
@@ -36,11 +36,11 @@ const NODE_SHA256 = 'ea3fad0e67a991d8477d8c01344b56e69c676ccb733f065b22436994b12
 const NODE_MIRRORS = ['https://nodejs.org/dist', 'https://registry.npmmirror.com/-/binary/node']
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'
 
-const NAME = `XIUMI-AI-Studio-${VERSION}-win-x64`
+const NAME = `Xiora-AI-Studio-${VERSION}-win-x64`
 const RELEASE = join(ROOT, 'release')
 const OUT = join(RELEASE, NAME)
 const APP = join(OUT, 'app')
-const EXE = join(OUT, 'XIUMI AI Studio.exe')
+const EXE = join(OUT, 'Xiora AI Studio.exe')
 const WORK = join(ROOT, '.cache', 'package-work')
 
 const step = (msg: string) => console.log(`\n▶ ${msg}`)
@@ -128,16 +128,16 @@ mkdirSync(join(APP, 'licenses'), { recursive: true })
 writeFileSync(join(APP, 'licenses', 'Node.js-LICENSE.txt'), nodeFiles[`${prefix}LICENSE`])
 
 // ---------- 6. 启动器 EXE（Node 单文件应用） ----------
-step('生成 XIUMI AI Studio.exe')
+step('生成 Xiora AI Studio.exe')
 const BOOTSTRAP = `'use strict'
-// XIUMI AI Studio.exe 的入口：加载同目录 app/ 下的程序
+// Xiora AI Studio.exe 的入口：加载同目录 app/ 下的程序
 const path = require('node:path')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const dir = path.dirname(process.execPath)
 const server = path.join(dir, 'app', 'server.cjs')
 if (!fs.existsSync(server)) {
-  console.error('找不到程序文件（app 文件夹）。\\n请把下载的压缩包完整解压，然后在解压出的文件夹里双击「XIUMI AI Studio.exe」。\\n不要只把 exe 单独复制出来；需要桌面图标时，右键 exe →「发送到」→「桌面快捷方式」。')
+  console.error('找不到程序文件（app 文件夹）。\\n请把下载的压缩包完整解压，然后在解压出的文件夹里双击「Xiora AI Studio.exe」。\\n不要只把 exe 单独复制出来；需要桌面图标时，右键 exe →「发送到」→「桌面快捷方式」。')
   if (process.stdin.isTTY) {
     console.error('\\n按任意键关闭此窗口…')
     process.stdin.setRawMode(true)
@@ -183,11 +183,11 @@ await rcedit(EXE, {
   'file-version': winVersion,
   'product-version': winVersion,
   'version-string': {
-    ProductName: 'XIUMI AI Studio',
-    FileDescription: 'XIUMI AI Studio',
-    CompanyName: 'XIUMI AI Studio',
-    InternalFilename: 'XIUMI AI Studio',
-    OriginalFilename: 'XIUMI AI Studio.exe',
+    ProductName: 'Xiora AI Studio',
+    FileDescription: 'Xiora AI Studio',
+    CompanyName: 'Xiora AI Studio',
+    InternalFilename: 'Xiora AI Studio',
+    OriginalFilename: 'Xiora AI Studio.exe',
     LegalCopyright: `Node.js ${NODE_VERSION} runtime © OpenJS Foundation and contributors (MIT)`,
   },
 })
@@ -199,7 +199,7 @@ step('收集第三方许可')
 type LicenseEntry = { name: string; versions: string[]; paths: string[]; license: string; homepage?: string }
 const licenses = JSON.parse(execSync('pnpm licenses list --prod --json', { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })) as Record<string, LicenseEntry[]>
 const entries = Object.values(licenses).flat().sort((a, b) => a.name.localeCompare(b.name))
-const parts = [`XIUMI AI Studio ${VERSION} 随附的第三方软件许可（${entries.length} 个生产依赖；Node.js 运行时见 Node.js-LICENSE.txt）\n`]
+const parts = [`Xiora AI Studio ${VERSION} 随附的第三方软件许可（${entries.length} 个生产依赖；Node.js 运行时见 Node.js-LICENSE.txt）\n`]
 for (const e of entries) {
   const dir = e.paths[0]
   const file = existsSync(dir) ? readdirSync(dir).find((f) => /^(licen[cs]e|copying|notice)(\.|-|$)/i.test(f)) : undefined
@@ -227,7 +227,7 @@ await writeWindowsZip(zipPath, zipEntries)
 const exeBuf = readFileSync(EXE)
 const zipBuf = readFileSync(zipPath)
 const folderSize = zipEntries.reduce((n, { file }) => n + statSync(file).size, 0)
-const sums = `${sha256(exeBuf)}  ${NAME}/XIUMI AI Studio.exe\n${sha256(zipBuf)}  ${NAME}.zip\n`
+const sums = `${sha256(exeBuf)}  ${NAME}/Xiora AI Studio.exe\n${sha256(zipBuf)}  ${NAME}.zip\n`
 writeFileSync(join(RELEASE, 'SHA256SUMS.txt'), sums)
 rmSync(WORK, { recursive: true, force: true })
 

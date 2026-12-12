@@ -1,10 +1,10 @@
-# XIUMI AI Studio MCP 服务
+# Xiora AI Studio MCP 服务
 
 让外部 Agent 通过标准接口**查看**和**控制**整条推文流程：新建 → 排版 → 修改 → 导出 → （可选）推送草稿箱。
 
-它是对 XIUMI 自己 REST 接口的薄封装，文档修改走与界面、AI 相同的 `DocOp` 校验，不绕过任何规则。不依赖 MCP SDK，不读取也不输出任何 API 密钥。
+它是对 Xiora AI Studio 自己 REST 接口的薄封装，文档修改走与界面、AI 相同的 `DocOp` 校验，不绕过任何规则。不依赖 MCP SDK，不读取也不输出任何 API 密钥。
 
-## 先启动 XIUMI
+## 先启动 Xiora AI Studio
 
 MCP 通过本机 API（默认 `http://127.0.0.1:5174`）工作，所以要先运行：
 
@@ -74,7 +74,7 @@ args = ["--dir", "E:/claude_code/xiumi-ai-studio", "mcp"]
 
 - **删除**项目必须带 `confirm:true`，调用方应先取得用户同意。
 - **推送公众号草稿箱**默认禁用。要开放，由用户在启动 MCP 时设置 `XIUMI_MCP_ALLOW_PUBLISH=1`，并且每次调用仍要带 `confirm:true`。还需要已配置公众号接口并设置封面。
-- AI 类工具（`use_ai`、`xiumi_ai_edit`）使用 XIUMI 里已配置的模型，会产生调用费用；先用 `xiumi_status` 看 `ai.enabled`。
+- AI 类工具（`use_ai`、`xiumi_ai_edit`）使用 Xiora AI Studio 里已配置的模型，会产生调用费用；先用 `xiumi_status` 看 `ai.enabled`。
 
 ## 验证状态
 

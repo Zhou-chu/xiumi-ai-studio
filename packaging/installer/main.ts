@@ -1,6 +1,6 @@
-// XIUMI AI Studio 安装程序（打包成 XIUMI-AI-Studio-<版本>-Setup.exe，见 scripts/package-win-installer.ts）。
+// Xiora AI Studio 安装程序（打包成 Xiora-AI-Studio-<版本>-Setup.exe，见 scripts/package-win-installer.ts）。
 // 程序文件全部内嵌在安装程序里（SEA 资源 payload.zip），安装时不联网、不需要管理员权限：
-//   - 安装到 %LOCALAPPDATA%\Programs\XIUMI AI Studio（只装给当前用户）
+//   - 安装到 %LOCALAPPDATA%\Programs\Xiora AI Studio（只装给当前用户）
 //   - 开始菜单和桌面快捷方式
 //   - 在“设置 → 应用”里登记，可以从那里卸载（卸载不删除用户数据）
 // 界面用系统自带的对话框（PowerShell + Windows Forms），没有控制台窗口。
@@ -15,10 +15,14 @@ import { unzipSync } from 'fflate'
 
 declare const __XIUMI_VERSION__: string
 const VERSION = __XIUMI_VERSION__
-const APP = 'XIUMI AI Studio'
+const APP = 'Xiora AI Studio'
 const EXE_NAME = `${APP}.exe`
 const REG_KEY = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP}`
-const LOG = join(tmpdir(), 'XIUMI-AI-Studio-setup.log')
+const LOG = join(tmpdir(), 'Xiora-AI-Studio-setup.log')
+// 改名前的数据目录可能仍在使用；保留旧安装，以便安全回退。
+const LEGACY_APP = 'XIUMI AI Studio'
+const LOCAL = process.env.LOCALAPPDATA || join(process.env.USERPROFILE ?? tmpdir(), 'AppData', 'Local')
+const DATA_LABEL = !existsSync(join(LOCAL, APP)) && existsSync(join(LOCAL, LEGACY_APP)) ? `%LOCALAPPDATA%\\${LEGACY_APP}` : `%LOCALAPPDATA%\\${APP}`
 
 const args = process.argv.slice(2)
 const flag = (n: string) => args.includes(n)
@@ -118,7 +122,7 @@ function dirSizeKb(dir: string): number {
 function extract(zip: Uint8Array, dir: string) {
   const files = unzipSync(zip)
   const names = Object.keys(files)
-  // 压缩包里最外层是 XIUMI-AI-Studio-<版本>-win-x64/ 文件夹，安装时去掉这一层
+  // 压缩包里最外层是 Xiora-AI-Studio-<版本>-win-x64/ 文件夹，安装时去掉这一层
   const top = names[0]?.split('/')[0] ?? ''
   const strip = names.every((n) => n.startsWith(`${top}/`)) ? top.length + 1 : 0
   const root = normalize(dir) + sep
@@ -135,12 +139,12 @@ function extract(zip: Uint8Array, dir: string) {
 
 /** 卸载脚本：删除快捷方式、登记信息和程序文件夹；用户数据（项目、素材、设置）保留 */
 function uninstallScript(dir: string): string {
-  return `${String.fromCharCode(0xfeff)}# ${APP} 卸载程序（安装时生成）。不会删除用户数据：%LOCALAPPDATA%\\${APP}
+  return `${String.fromCharCode(0xfeff)}# ${APP} 卸载程序（安装时生成）。不会删除用户数据：${DATA_LABEL}
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 $dir = '${dir.replace(/'/g, "''")}'
 $title = '${APP} 卸载'
-$r = [System.Windows.Forms.MessageBox]::Show("确定要卸载 ${APP} 吗？\`n\`n你的项目、素材和设置保存在 %LOCALAPPDATA%\\${APP}，卸载后仍会保留。", $title, 'YesNo', 'Question')
+$r = [System.Windows.Forms.MessageBox]::Show("确定要卸载 ${APP} 吗？\`n\`n你的项目、素材和设置保存在 ${DATA_LABEL}，卸载后仍会保留。", $title, 'YesNo', 'Question')
 if ($r -ne 'Yes') { exit 0 }
 $exe = Join-Path $dir '${EXE_NAME}'
 Get-Process | Where-Object { $_.Path -eq $exe } | ForEach-Object {
@@ -154,7 +158,7 @@ Remove-Item 'Registry::HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentV
 Set-Location $env:TEMP
 # 依赖目录层级很深，可能超过 260 字符：用带 \\\\?\\ 前缀的 rd 删除，不受路径长度限制
 cmd.exe /d /c "rd /s /q \`"\\\\?\\$dir\`""
-[void][System.Windows.Forms.MessageBox]::Show('${APP} 已卸载。你的数据仍保存在 %LOCALAPPDATA%\\${APP}，不需要时可以手动删除这个文件夹。', $title, 'OK', 'Information')
+[void][System.Windows.Forms.MessageBox]::Show('${APP} 已卸载。你的数据仍保存在 ${DATA_LABEL}，不需要时可以手动删除这个文件夹。', $title, 'OK', 'Information')
 `
 }
 
@@ -194,7 +198,7 @@ async function main() {
   const dir = normalize(opt('--dir') ?? defaultDir())
   const upgrading = existsSync(join(dir, EXE_NAME))
   const go = dialog(
-    `${upgrading ? '将更新' : '将安装'} ${APP} ${VERSION}。\n\n安装位置：\n${dir}\n\n会在开始菜单和桌面创建快捷方式。不需要联网，也不需要管理员权限。\n你的项目和设置保存在 %LOCALAPPDATA%\\${APP}，${upgrading ? '更新' : '安装'}不会影响它们。\n\n继续吗？`,
+    `${upgrading ? '将更新' : '将安装'} ${APP} ${VERSION}。\n\n安装位置：\n${dir}\n\n会在开始菜单和桌面创建快捷方式。不需要联网，也不需要管理员权限。\n你的项目和设置保存在 ${DATA_LABEL}，${upgrading ? '更新' : '安装'}不会影响它们。\n\n继续吗？`,
     'YesNo',
     'Question',
   )

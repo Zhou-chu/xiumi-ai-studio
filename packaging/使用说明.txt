@@ -1,9 +1,9 @@
-XIUMI AI Studio {{VERSION}} · Windows 便携版
+Xiora AI Studio {{VERSION}} · Windows 便携版
 ==========================================
 
 【启动】
 1. 把下载的 zip 完整解压到任意文件夹（例如“文档”或 D 盘）。不要在压缩包里直接双击运行。
-2. 打开解压出的文件夹，双击「XIUMI AI Studio.exe」。
+2. 打开解压出的文件夹，双击「Xiora AI Studio.exe」。
 3. 会出现一个黑色窗口，几秒后浏览器自动打开编辑器。黑色窗口就是程序本身，使用期间不要关闭。
    浏览器没有自动打开时，把黑色窗口里“已启动：”后面的地址复制到浏览器（推荐 Edge 或 Chrome）。
 4. 第一次运行时 Windows 可能提示“Windows 已保护你的电脑”：点「更多信息」→「仍要运行」。
@@ -14,7 +14,7 @@ XIUMI AI Studio {{VERSION}} · Windows 便携版
 再次双击 exe 时，如果程序已在运行，会直接打开已有的页面，不会重复启动。
 
 【数据保存在哪里】
-%LOCALAPPDATA%\XIUMI AI Studio
+%LOCALAPPDATA%\Xiora AI Studio
 （编辑器工具栏「💾 数据」里可以看到完整路径，并一键打开。）
 项目、历史版本、模板、组件、主题、素材和 AI 设置都在这里。
 删除或更新程序文件夹不会删除这些数据。

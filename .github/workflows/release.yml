@@ -3,7 +3,7 @@
 # 发新版本：
 #   1. 改 package.json 的 version（例如 0.2.1），提交
 #   2. git tag v0.2.1 && git push origin main v0.2.1
-#   → 本工作流打包、跑 verify:package，然后建 GitHub Release「XIUMI AI Studio 0.2.1」并上传安装包。
+#   → 本工作流打包、跑 verify:package，然后建 GitHub Release「Xiora AI Studio 0.2.1」并上传安装包。
 #
 # 也可以在 GitHub 网页 Actions → Release → Run workflow 手动运行：
 #   publish 不勾：只打包，安装包在本次运行的 Artifacts 里下载（保留 14 天），用来试包。
@@ -72,9 +72,9 @@ jobs:
         run: |
           $v = '${{ steps.version.outputs.version }}'
           $files = @(
-            "release/XIUMI-AI-Studio-$v-Setup.exe",
-            "release/XIUMI-AI-Studio-$v-win-x64.zip",
-            "release/XIUMI-AI-Studio-$v-mac.zip",
+            "release/Xiora-AI-Studio-$v-Setup.exe",
+            "release/Xiora-AI-Studio-$v-win-x64.zip",
+            "release/Xiora-AI-Studio-$v-mac.zip",
             "release/SHA256SUMS.txt"
           )
           foreach ($f in $files) { if (-not (Test-Path $f)) { throw "缺少 $f" } }
@@ -83,7 +83,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: XIUMI-AI-Studio-${{ steps.version.outputs.version }}
+          name: Xiora-AI-Studio-${{ steps.version.outputs.version }}
           path: |
             release/*.exe
             release/*.zip
@@ -102,15 +102,15 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $assets = @(
-            "release/XIUMI-AI-Studio-$env:VERSION-Setup.exe",
-            "release/XIUMI-AI-Studio-$env:VERSION-win-x64.zip",
-            "release/XIUMI-AI-Studio-$env:VERSION-mac.zip",
+            "release/Xiora-AI-Studio-$env:VERSION-Setup.exe",
+            "release/Xiora-AI-Studio-$env:VERSION-win-x64.zip",
+            "release/Xiora-AI-Studio-$env:VERSION-mac.zip",
             "release/SHA256SUMS.txt"
           )
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @assets --clobber
           } else {
-            gh release create $env:TAG @assets --target $env:GITHUB_SHA --title "XIUMI AI Studio $env:VERSION" --generate-notes
+            gh release create $env:TAG @assets --target $env:GITHUB_SHA --title "Xiora AI Studio $env:VERSION" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release 发布失败' }

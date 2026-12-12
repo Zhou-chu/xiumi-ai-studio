@@ -195,7 +195,7 @@ export function resolveLegacy(input: string, target = DATA): { dataDir: string; 
     if (existsSync(join(p, '.env'))) envFile = join(p, '.env')
     else if (basename(p).toLowerCase() === 'data' && existsSync(join(dirname(p), '.env'))) envFile = join(dirname(p), '.env')
   } else {
-    throw httpError('这个位置没有 XIUMI AI Studio 的数据：应包含 projects、assets、templates 等文件夹，或 settings.json')
+    throw httpError('这个位置没有 Xiora AI Studio 的数据：应包含 projects、assets、templates 等文件夹，或 settings.json')
   }
   if (samePath(dataDir, target) || inside(target, dataDir) || inside(dataDir, target)) throw httpError('这就是当前正在使用的数据目录，无需迁移')
   if (envFile && samePath(envFile, DATA_ENV)) envFile = null
@@ -306,5 +306,5 @@ export async function extractBackup(zipFile: string, dir: string): Promise<void>
     throw httpError('无法读取这个文件：不是有效的 zip 备份')
   })
   await Promise.all(pending)
-  if (!manifestOk) throw httpError('这不是 XIUMI AI Studio 导出的备份文件')
+  if (!manifestOk) throw httpError('这不是 Xiora AI Studio 导出的备份文件')
 }

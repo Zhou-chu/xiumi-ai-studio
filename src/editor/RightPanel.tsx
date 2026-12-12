@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { variantUrl } from '../core/compiler'
 import { QUICK_ACTIONS, aiContext } from '../core/quickActions'
 import { analyzeStyle, themeFromReport, type StyleReport } from '../core/styleExtract'
-import { getTheme, registerTheme, resolveTheme } from '../core/themes'
+import { ARTICLE_FONTS, getTheme, hasPageBackground, PAGE_BACKGROUNDS, registerTheme, resolveTheme } from '../core/themes'
 import type { Block, Doc, Theme, ThemeTokens } from '../core/types'
 import { api, type AiStatus } from './api'
 import { CoverDesigner } from './CoverDesigner'
@@ -119,6 +119,7 @@ function ThemePanel() {
       >
         全部模块样式跟随主题
       </button>
+      <ArticleLook />
       <h4>微调{doc.themeOverrides && <button className="link" onClick={() => commit({ ...doc, themeOverrides: undefined })}>重置</button>}</h4>
       <div className="color-row">{color('主色', 'primary')}{color('强调', 'accent')}{color('浅底', 'primarySoft')}{color('正文', 'text')}{color('辅助', 'muted')}</div>
       {num('正文字号', 'fontSize', 13, 18)}
@@ -143,6 +144,68 @@ function ThemePanel() {
         保存为我的主题
       </button>
     </div>
+  )
+}
+
+/** 文章字体与页面底色：写进主题覆盖项，画布、预览和导出的公众号 HTML 都会带上 */
+function ArticleLook() {
+  const doc = useStore((s) => s.doc)
+  const { commit } = useStore.getState()
+  const theme = resolveTheme(doc)
+  const base = getTheme(doc.themeId)
+  const fontId = (stack: string) => ARTICLE_FONTS.find((f) => f.stack === stack)?.id ?? ''
+  const setFont = (key: 'fontBody' | 'fontHeading', id: string) => {
+    const f = ARTICLE_FONTS.find((x) => x.id === id)
+    if (f) commit({ ...doc, themeOverrides: { ...doc.themeOverrides, [key]: f.stack } }, `theme:${key}`)
+  }
+  // 铺底色时卡片改成白底才能和页面区分；换回纯白时恢复主题原来的卡片色
+  const setBg = (color: string) => {
+    const colors = { ...(doc.themeOverrides?.colors ?? {}) }
+    delete colors.bg
+    delete colors.surface
+    if (color.toUpperCase() !== base.colors.bg.toUpperCase()) Object.assign(colors, { bg: color }, hasPageBackground(color) && { surface: '#FFFFFF' })
+    const { colors: _old, ...rest } = doc.themeOverrides ?? {}
+    const next = Object.keys(colors).length ? { ...rest, colors: colors as Theme['colors'] } : rest
+    commit({ ...doc, themeOverrides: Object.keys(next).length ? next : undefined }, 'theme:page-bg')
+  }
+  const bg = theme.colors.bg.toUpperCase()
+  return (
+    <>
+      <h4>字体与背景</h4>
+      <div className="font-row">
+        {(['fontBody', 'fontHeading'] as const).map((key) => (
+          <label className="field" key={key}>
+            <span>{key === 'fontBody' ? '正文字体' : '标题字体'}</span>
+            <select value={fontId(theme[key])} onChange={(e) => setFont(key, e.target.value)} style={{ fontFamily: theme[key] }} data-testid={`article-${key}`}>
+              {!fontId(theme[key]) && <option value="">主题自带</option>}
+              {ARTICLE_FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>{f.name}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="field" role="group" aria-label="页面背景">
+        <span>页面背景<b className="bg-name">{PAGE_BACKGROUNDS.find((p) => p.color === bg)?.name ?? '自定义'}</b></span>
+        <div className="bg-swatches">
+          {PAGE_BACKGROUNDS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`bg-swatch${bg === p.color ? ' on' : ''}`}
+              style={{ background: p.color }}
+              title={p.name}
+              aria-label={p.name}
+              aria-pressed={bg === p.color}
+              data-testid={`page-bg-${p.id}`}
+              onClick={() => setBg(p.color)}
+            />
+          ))}
+          <label className="bg-swatch custom" title="自定义颜色">
+            <input type="color" value={theme.colors.bg} onChange={(e) => setBg(e.target.value)} aria-label="自定义背景色" />
+          </label>
+        </div>
+      </div>
+      <p className="hint">公众号不能加载网络字体：读者手机上没有楷体、仿宋、圆体时会显示为系统默认字体。铺底色后正文四周会自动留白，卡片改为白底。</p>
+    </>
   )
 }
 

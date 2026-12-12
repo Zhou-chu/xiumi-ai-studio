@@ -63,8 +63,8 @@ export function localOnly(req: Pick<Request, 'method' | 'headers'>): string | nu
 }
 
 /** 新建的 .env 模板：只有说明，没有任何值 */
-const ENV_TEMPLATE = `# XIUMI AI Studio 公众号接口配置（可选）
-# 填写后保存，并重新启动 XIUMI AI Studio。不要把这个文件发给别人。
+const ENV_TEMPLATE = `# Xiora AI Studio 公众号接口配置（可选）
+# 填写后保存，并重新启动 Xiora AI Studio。不要把这个文件发给别人。
 # 还需要在公众号后台「设置与开发 → 基本配置」把本机出口 IP 加入白名单。
 WECHAT_APPID=
 WECHAT_APPSECRET=
@@ -146,7 +146,7 @@ export function createApp(opts: AppOptions = {}) {
     const d = new Date()
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
     res.setHeader('Content-Type', 'application/zip')
-    res.setHeader('Content-Disposition', `attachment; filename="xiumi-backup-${stamp}.zip"; filename*=UTF-8''${encodeURIComponent(`XIUMI备份-${stamp}.zip`)}`)
+    res.setHeader('Content-Disposition', `attachment; filename="xiora-backup-${stamp}.zip"; filename*=UTF-8''${encodeURIComponent(`Xiora备份-${stamp}.zip`)}`)
     await writeBackup(res, APP_VERSION)
   }))
   // 恢复与迁移都分两步：先预览（不写任何文件），用户确认后再执行
@@ -579,5 +579,5 @@ ${JSON.stringify(b.layouts ?? {})}`
 /** 启动时的一行状态说明（不含密钥） */
 export async function statusLine(port: number) {
   const ai = await aiStatus()
-  return `XIUMI AI Studio ${APP_VERSION} http://127.0.0.1:${port}  AI:${ai.enabled ? `${ai.name} / ${ai.model}` : '规则模式'}  微信:${wechatStatus().configured ? '已配置' : '未配置'}  数据:${DATA}`
+  return `Xiora AI Studio ${APP_VERSION} http://127.0.0.1:${port}  AI:${ai.enabled ? `${ai.name} / ${ai.model}` : '规则模式'}  微信:${wechatStatus().configured ? '已配置' : '未配置'}  数据:${DATA}`
 }

@@ -88,7 +88,7 @@ export interface Template {
 export interface AppInfo {
   app: string
   version: string
-  /** 是否为打包版（XIUMI AI Studio.exe） */
+  /** 是否为打包版（Xiora AI Studio.exe） */
   packaged: boolean
   port: number | null
   dataDir: string

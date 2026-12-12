@@ -1,12 +1,12 @@
-// XIUMI AI Studio 的通用 MCP 服务：让 Claude Code、Codex、Antigravity、DSH 等 MCP 客户端，
+// Xiora AI Studio 的通用 MCP 服务：让 Claude Code、Codex、Antigravity、DSH 等 MCP 客户端，
 // 以及不支持 MCP 的 Agent（如豆包，走 HTTP 接口），都能查看和控制整条推文流程。
 //
-// 运行方式（需要先启动 XIUMI AI Studio：pnpm dev 或 pnpm start，默认 API 在 127.0.0.1:5174）：
+// 运行方式（需要先启动 Xiora AI Studio：pnpm dev 或 pnpm start，默认 API 在 127.0.0.1:5174）：
 //   stdio（给 MCP 客户端拉起）：  tsx mcp/server.ts
 //   HTTP（给其他程序/Agent）：    tsx mcp/server.ts --http [端口，默认 5175]
 //
 // 设计要点：
-//   - 只做薄封装：所有数据读写都经过 XIUMI 自己的 REST 接口，文档修改走与界面相同的 DocOp 校验（validateOp/applyOps）。
+//   - 只做薄封装：所有数据读写都经过 Xiora AI Studio 自己的 REST 接口，文档修改走与界面相同的 DocOp 校验（validateOp/applyOps）。
 //   - 不依赖 MCP SDK（stdio 为换行分隔的 JSON-RPC），避免给项目增加依赖。
 //   - 危险/对外动作有闸门：删除需要 confirm:true；推送公众号草稿箱还需要环境变量 XIUMI_MCP_ALLOW_PUBLISH=1。
 //   - 不读取、不输出任何 API 密钥或公众号密钥。
@@ -27,14 +27,14 @@ import type { Block, Doc, DocOp, ImageRef } from '../src/core/types'
 const API = (process.env.XIUMI_API ?? 'http://127.0.0.1:5174').replace(/\/$/, '')
 const PUBLISH_ALLOWED = process.env.XIUMI_MCP_ALLOW_PUBLISH === '1'
 
-// ---------------------------------------------------------------- 访问 XIUMI REST 接口
+// ---------------------------------------------------------------- 访问 Xiora AI Studio REST 接口
 class ApiFailure extends Error {}
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch(API + path, { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(180_000) })
   } catch {
-    throw new ApiFailure(`连不上 XIUMI AI Studio（${API}）。请先在项目目录运行 pnpm dev 或 pnpm start；若端口不同，设置环境变量 XIUMI_API。`)
+    throw new ApiFailure(`连不上 Xiora AI Studio（${API}）。请先在项目目录运行 pnpm dev 或 pnpm start；若端口不同，设置环境变量 XIUMI_API。`)
   }
   const text = await res.text()
   let data: any
@@ -91,7 +91,7 @@ const B = (description: string) => ({ type: 'boolean', description })
 
 const tools: Tool[] = [
   // ---- 查看
-  { name: 'xiumi_status', description: '查看 XIUMI AI Studio 运行状态：版本和数据目录、AI 模型是否可用（不含密钥）、公众号接口是否已配置。自动化流程开始前先调用它。',
+  { name: 'xiumi_status', description: '查看 Xiora AI Studio 运行状态：版本和数据目录、AI 模型是否可用（不含密钥）、公众号接口是否已配置。自动化流程开始前先调用它。',
     schema: obj({}), run: async () => {
       const [info, ai, wechat] = await Promise.all([call('GET', '/api/app/info'), call('GET', '/api/ai/status'), call('GET', '/api/wechat/status')])
       return { api: API, info, ai, wechat, publishAllowedByMcp: PUBLISH_ALLOWED }
@@ -124,7 +124,7 @@ const tools: Tool[] = [
       const fd = new FormData()
       fd.append('files', new Blob([new Uint8Array(buf)]), basename(path))
       let res: Response
-      try { res = await fetch(`${API}/api/assets`, { method: 'POST', body: fd, signal: AbortSignal.timeout(120_000) }) } catch { throw new ApiFailure(`连不上 XIUMI AI Studio（${API}）`) }
+      try { res = await fetch(`${API}/api/assets`, { method: 'POST', body: fd, signal: AbortSignal.timeout(120_000) }) } catch { throw new ApiFailure(`连不上 Xiora AI Studio（${API}）`) }
       const data: any = await res.json().catch(() => null)
       if (!res.ok) throw new ApiFailure(`上传失败 ${res.status}：${data?.error ?? ''}`)
       return data
@@ -178,8 +178,8 @@ const tools: Tool[] = [
     schema: obj({ project_id: S('项目 id'), confirm: B('必须为 true') }, ['project_id', 'confirm']),
     run: async (a) => { needConfirm(a, '删除项目'); return call('DELETE', `/api/projects/${a.project_id}`) } },
 
-  // ---- AI 辅助（使用 XIUMI 已配置的模型）
-  { name: 'xiumi_ai_edit', description: '让 XIUMI 已配置的 AI 按自然语言指令生成修改建议（DocOp 列表），默认不保存；accept:true 时校验后直接应用。可用 selected_id 把修改限定在某个模块内。',
+  // ---- AI 辅助（使用 Xiora AI Studio 已配置的模型）
+  { name: 'xiumi_ai_edit', description: '让 Xiora AI Studio 已配置的 AI 按自然语言指令生成修改建议（DocOp 列表），默认不保存；accept:true 时校验后直接应用。可用 selected_id 把修改限定在某个模块内。',
     schema: obj({ project_id: S('项目 id'), instruction: S('修改指令'), selected_id: S('限定范围的模块 id，可省略'), accept: B('直接应用建议，默认 false') }, ['project_id', 'instruction']),
     run: async (a) => {
       const doc = await call<Doc>('GET', `/api/projects/${a.project_id}`)
@@ -249,7 +249,7 @@ export async function handle(msg: any): Promise<any | null> {
     case 'initialize':
       return reply({ protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
         serverInfo: { name: 'xiumi-ai-studio', version: '0.1.0' },
-        instructions: '控制 XIUMI AI Studio（公众号推文编辑器）。建议流程：xiumi_status → xiumi_create_project 或 xiumi_list_projects → xiumi_get_project 查看 → xiumi_apply_ops/xiumi_ai_edit 修改 → xiumi_compile 导出。删除和推送草稿箱是危险操作，必须先取得用户同意。' })
+        instructions: '控制 Xiora AI Studio（公众号推文编辑器）。建议流程：xiumi_status → xiumi_create_project 或 xiumi_list_projects → xiumi_get_project 查看 → xiumi_apply_ops/xiumi_ai_edit 修改 → xiumi_compile 导出。删除和推送草稿箱是危险操作，必须先取得用户同意。' })
     case 'ping': return reply({})
     case 'tools/list': return reply({ tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.schema })) })
     case 'tools/call': return reply(await toolResult(params?.name, params?.arguments))
@@ -289,7 +289,7 @@ function runCli() {
       const m = /^\/call\/([\w]+)$/.exec(url.pathname)
       if (m) { const r = await toolResult(m[1], body); return send(r.isError ? 400 : 200, r) }
       return send(404, { error: '未知接口' })
-    }).listen(port, '127.0.0.1', () => console.error(`XIUMI MCP（HTTP）已在 http://127.0.0.1:${port} 监听：POST /mcp · POST /call/<工具> · GET /tools`))
+    }).listen(port, '127.0.0.1', () => console.error(`Xiora MCP（HTTP）已在 http://127.0.0.1:${port} 监听：POST /mcp · POST /call/<工具> · GET /tools`))
   } else {
     let buf = ''
     process.stdin.setEncoding('utf8')
@@ -307,7 +307,7 @@ function runCli() {
         })
       }
     })
-    console.error('XIUMI MCP（stdio）已就绪')
+    console.error('Xiora MCP（stdio）已就绪')
   }
 }
 

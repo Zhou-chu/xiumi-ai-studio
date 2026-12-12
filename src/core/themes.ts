@@ -3,6 +3,33 @@ import type { Doc, Theme, ThemeTokens } from './types'
 // 微信正文不加载网络字体，只使用系统字体栈。
 export const SANS = '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif'
 export const SERIF = '"Songti SC","Noto Serif SC","SimSun",serif'
+export const KAI = '"Kaiti SC","STKaiti","KaiTi","楷体",serif'
+export const FANGSONG = '"STFangsong","FangSong","仿宋","Songti SC",serif'
+export const ROUND = '"Yuanti SC","YouYuan","幼圆","PingFang SC","Microsoft YaHei",sans-serif'
+
+/** 文章可选字体。读者手机上没有的字体会自动退回系统默认字体（黑体/苹方），所以只列常见系统字体 */
+export const ARTICLE_FONTS: ReadonlyArray<{ id: string; name: string; stack: string }> = [
+  { id: 'sans', name: '黑体（苹方/雅黑）', stack: SANS },
+  { id: 'serif', name: '宋体', stack: SERIF },
+  { id: 'kai', name: '楷体', stack: KAI },
+  { id: 'fangsong', name: '仿宋', stack: FANGSONG },
+  { id: 'round', name: '圆体', stack: ROUND },
+]
+
+/** 文章页面底色。浅色为主，保证正文对比度；纯白表示不铺底色 */
+export const PAGE_BACKGROUNDS: ReadonlyArray<{ id: string; name: string; color: string }> = [
+  { id: 'white', name: '纯白', color: '#FFFFFF' },
+  { id: 'sakura', name: '樱花粉', color: '#FDF0F4' },
+  { id: 'sky', name: '天空蓝', color: '#EDF5FC' },
+  { id: 'mint', name: '薄荷绿', color: '#EDF7F1' },
+  { id: 'cream', name: '奶油黄', color: '#FFF8E7' },
+  { id: 'lavender', name: '薰衣草', color: '#F3EFFB' },
+  { id: 'paper', name: '米纸', color: '#F7F3EA' },
+  { id: 'mist', name: '雾灰', color: '#F2F3F5' },
+]
+
+/** 页面是否铺了底色（不是白色）：铺底色时正文四周要留出内边距 */
+export const hasPageBackground = (bg: string) => !/^#?f{3}(f{3})?$/i.test(bg.trim()) && !/^white$/i.test(bg.trim())
 
 export const THEMES: Theme[] = [
   {

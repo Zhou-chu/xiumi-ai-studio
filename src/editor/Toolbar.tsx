@@ -417,7 +417,7 @@ export function Toolbar() {
   return (
     <>
     <header className="toolbar">
-      <div className="brand">XIUMI <b>AI</b> Studio</div>
+      <div className="brand"><span className="brand-mark" aria-hidden="true">X</span><span>Xiora <b>AI</b> Studio</span></div>
       <input className="title-input" value={doc.title} onChange={(e) => setDocFields({ title: e.target.value }, 'title')} aria-label="文章标题" />
       <span className={`save ${saveStatus}`} title={saveError} data-testid="save-status">
         {{ saved: '已保存', dirty: '未保存', saving: '保存中…', error: '保存失败' }[saveStatus]}

@@ -1,11 +1,11 @@
-// macOS 应用：生成 release/XIUMI-AI-Studio-<版本>-mac.zip，里面是「XIUMI AI Studio.app」（Apple 芯片和 Intel 通用）。
+// macOS 应用：生成 release/Xiora-AI-Studio-<版本>-mac.zip，里面是「Xiora AI Studio.app」（Apple 芯片和 Intel 通用）。
 //
 //   pnpm package:mac            先执行 pnpm package:win 生成与平台无关的程序文件，再组装 Mac 应用
 //   pnpm package:mac --reuse   直接使用 release/ 里已有的便携版程序文件
 //
 // 可以在 Windows 上生成（不需要 Mac）。应用结构：
 //   Contents/Info.plist
-//   Contents/MacOS/XIUMI AI Studio     启动脚本：按 CPU 选 Node.js 运行时，后台启动服务并打开浏览器
+//   Contents/MacOS/Xiora AI Studio     启动脚本：按 CPU 选 Node.js 运行时，后台启动服务并打开浏览器
 //   Contents/Resources/icon.icns
 //   Contents/Resources/node/arm64/node Node.js 官方运行时（Apple 芯片，官方签名，未改动）
 //   Contents/Resources/node/x64/node   Node.js 官方运行时（Intel）
@@ -30,11 +30,11 @@ const NODE_SHA256: Record<'arm64' | 'x64', string> = {
   x64: '3cfed4795cd97277559763c5f56e711852d2cc2420bda1cea30c8aa9ac77ce0c',
 }
 const NODE_MIRRORS = ['https://nodejs.org/dist', 'https://registry.npmmirror.com/-/binary/node']
-const APP_NAME = 'XIUMI AI Studio'
+const APP_NAME = 'Xiora AI Studio'
 const BUNDLE_ID = 'io.github.xiumi-ai-studio'
 const RELEASE = join(ROOT, 'release')
-const WIN_APP = join(RELEASE, `XIUMI-AI-Studio-${VERSION}-win-x64`, 'app')
-const NAME = `XIUMI-AI-Studio-${VERSION}-mac`
+const WIN_APP = join(RELEASE, `Xiora-AI-Studio-${VERSION}-win-x64`, 'app')
+const NAME = `Xiora-AI-Studio-${VERSION}-mac`
 const OUT = join(RELEASE, NAME)
 const APP = join(OUT, `${APP_NAME}.app`)
 const CONTENTS = join(APP, 'Contents')

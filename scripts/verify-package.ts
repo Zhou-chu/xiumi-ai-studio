@@ -17,7 +17,7 @@ import { sharpNativePackage, windowsPowerShellOptions, windowsSystemTool } from 
 
 const ROOT = join(import.meta.dirname, '..')
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
-const NAME = `XIUMI-AI-Studio-${VERSION}-win-x64`
+const NAME = `Xiora-AI-Studio-${VERSION}-win-x64`
 const ZIP = join(ROOT, 'release', `${NAME}.zip`)
 if (!existsSync(ZIP)) {
   console.error(`没有找到 ${ZIP}，请先运行 pnpm package:win`)
@@ -38,9 +38,9 @@ function windowsPowerShell(command: string, env: Record<string, string>, stdio: 
 const BASE = mkdtempSync(join(tmpdir(), 'xiumi 验证 '))
 windowsPowerShell('Expand-Archive -LiteralPath $env:XZIP -DestinationPath $env:XDST', { XZIP: ZIP, XDST: join(BASE, '程序 文件夹') }, 'inherit')
 const DIR = join(BASE, '程序 文件夹', NAME)
-const EXE = join(DIR, 'XIUMI AI Studio.exe')
+const EXE = join(DIR, 'Xiora AI Studio.exe')
 const LOCAL = join(BASE, '本地 应用数据')
-const DATA = join(LOCAL, 'XIUMI AI Studio')
+const DATA = join(LOCAL, 'Xiora AI Studio')
 const PORT = 5390
 const FAKE_KEY = 'sk-verify-SHOULD-NOT-APPEAR-123456'
 /** 模拟 AI 服务的端口，不能落在 PORT..PORT+19 的候选范围内 */
@@ -96,7 +96,7 @@ async function start(env = ENV) {
 }
 const timeout = <T>(p: Promise<T>, ms: number, what: string) => Promise.race([p, new Promise<never>((_, j) => setTimeout(() => j(new Error(`超时：${what}`)), ms))])
 const portOpen = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) }).then(() => true, () => false)
-const exeProcesses = () => execFileSync(windowsSystemTool('tasklist'), ['/FI', 'IMAGENAME eq XIUMI AI Studio.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes('XIUMI AI Studio.exe')).length
+const exeProcesses = () => execFileSync(windowsSystemTool('tasklist'), ['/FI', 'IMAGENAME eq Xiora AI Studio.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes('Xiora AI Studio.exe')).length
 
 async function api(url: string, path: string, init: RequestInit & { json?: unknown } = {}) {
   const headers: Record<string, string> = { origin: url, ...(init.headers as Record<string, string>) }
@@ -146,17 +146,17 @@ console.log(`程序位置：${DIR}\n数据位置：${DATA}\nPATH 已去掉 Node.
 // ---------- 第一次启动 ----------
 const a = await start()
 await check('zip 解压后文件齐全，exe 带版本信息', () => {
-  for (const f of ['XIUMI AI Studio.exe', '使用说明.txt', 'THIRD_PARTY_NOTICES.md', 'app/server.cjs', 'app/dist/index.html', 'app/samples/activity.txt', 'app/licenses/THIRD_PARTY_LICENSES.txt', 'app/licenses/Node.js-LICENSE.txt']) assert(existsSync(join(DIR, f)), `缺少 ${f}`)
+  for (const f of ['Xiora AI Studio.exe', '使用说明.txt', 'THIRD_PARTY_NOTICES.md', 'app/server.cjs', 'app/dist/index.html', 'app/samples/activity.txt', 'app/licenses/THIRD_PARTY_LICENSES.txt', 'app/licenses/Node.js-LICENSE.txt']) assert(existsSync(join(DIR, f)), `缺少 ${f}`)
   assert(existsSync(sharpNativePackage(DIR)), '缺少可从打包 Sharp 解析的原生依赖')
   const v = windowsPowerShell('(Get-Item -LiteralPath $env:XEXE).VersionInfo.ProductName + " " + (Get-Item -LiteralPath $env:XEXE).VersionInfo.FileVersion', { XEXE: EXE })
-  assert(v.startsWith('XIUMI AI Studio'), v)
+  assert(v.startsWith('Xiora AI Studio'), v)
   return v
 })
 await check('首次启动并输出中文提示与地址', () => {
   assert(a.out().includes('退出：关闭此窗口'), '缺少退出说明')
   return a.url
 })
-await check('默认数据目录为 %LOCALAPPDATA%\\XIUMI AI Studio，程序目录与工作目录无关', async () => {
+await check('默认数据目录为 %LOCALAPPDATA%\\Xiora AI Studio，程序目录与工作目录无关', async () => {
   const { data } = await api(a.url, '/api/app/info')
   assert(data.packaged === true, 'packaged 应为 true')
   assert(data.dataDir === DATA, `dataDir=${data.dataDir}`)
@@ -263,7 +263,7 @@ await check('从旧版本迁移：预览列出来源和目标，执行后原件�
 await check('重复启动：打开已有实例，不再启动第二个', async () => {
   const b = launch()
   const code = await timeout(b.exit, 15_000, '第二个实例没有退出')
-  assert(code === 0 && b.out().includes('已经有一个 XIUMI AI Studio 在运行'), `退出码 ${code}：${b.out().slice(-200)}`)
+  assert(code === 0 && b.out().includes('已经有一个 Xiora AI Studio 在运行'), `退出码 ${code}：${b.out().slice(-200)}`)
   assert((await api(a.url, '/api/app/info')).status === 200, '原实例不可用')
 })
 await check('页面「退出」：进程结束、端口释放、运行记录清除', async () => {
@@ -333,8 +333,8 @@ await check('全部候选端口被占用：中文错误并退出（退出码 1�
 await check('只复制 exe 出来运行：提示完整解压（退出码 1）', async () => {
   const lone = join(BASE, '单独的 exe')
   mkdirSync(lone, { recursive: true })
-  copyFileSync(EXE, join(lone, 'XIUMI AI Studio.exe'))
-  const c = launch(join(lone, 'XIUMI AI Studio.exe'))
+  copyFileSync(EXE, join(lone, 'Xiora AI Studio.exe'))
+  const c = launch(join(lone, 'Xiora AI Studio.exe'))
   const code = await timeout(c.exit, 15_000, '没有退出')
   assert(code === 1 && c.out().includes('完整解压'), `退出码 ${code}：${c.out()}`)
 })

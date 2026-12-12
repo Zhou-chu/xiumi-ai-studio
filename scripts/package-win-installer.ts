@@ -3,7 +3,7 @@
 //   pnpm package:installer            先执行 pnpm package:win，再生成安装程序
 //   pnpm package:installer --reuse   直接使用 release/ 里已有的便携版 zip
 //
-// 产物：release/XIUMI-AI-Studio-<版本>-Setup.exe
+// 产物：release/Xiora-AI-Studio-<版本>-Setup.exe
 // 安装程序本身也是 Node 单文件应用（SEA）：入口 packaging/installer/main.ts，便携版 zip 作为 SEA 资源内嵌；
 // 子系统改为 Windows 图形界面，运行时没有控制台窗口，界面用系统对话框。
 import { execFileSync, execSync } from 'node:child_process'
@@ -21,10 +21,10 @@ const ROOT = join(import.meta.dirname, '..')
 const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
 const NODE_VERSION = '22.19.0'
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'
-const NAME = `XIUMI-AI-Studio-${VERSION}-win-x64`
+const NAME = `Xiora-AI-Studio-${VERSION}-win-x64`
 const RELEASE = join(ROOT, 'release')
 const PORTABLE_ZIP = join(RELEASE, `${NAME}.zip`)
-const SETUP = join(RELEASE, `XIUMI-AI-Studio-${VERSION}-Setup.exe`)
+const SETUP = join(RELEASE, `Xiora-AI-Studio-${VERSION}-Setup.exe`)
 const WORK = join(ROOT, '.cache', 'installer-work')
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 const step = (msg: string) => console.log(`\n▶ ${msg}`)
@@ -102,11 +102,11 @@ await rcedit(SETUP, {
   'file-version': winVersion,
   'product-version': winVersion,
   'version-string': {
-    ProductName: 'XIUMI AI Studio',
-    FileDescription: 'XIUMI AI Studio 安装程序',
-    CompanyName: 'XIUMI AI Studio',
-    InternalFilename: 'XIUMI AI Studio Setup',
-    OriginalFilename: `XIUMI-AI-Studio-${VERSION}-Setup.exe`,
+    ProductName: 'Xiora AI Studio',
+    FileDescription: 'Xiora AI Studio 安装程序',
+    CompanyName: 'Xiora AI Studio',
+    InternalFilename: 'Xiora AI Studio Setup',
+    OriginalFilename: `Xiora-AI-Studio-${VERSION}-Setup.exe`,
     LegalCopyright: `Node.js ${NODE_VERSION} runtime © OpenJS Foundation and contributors (MIT)`,
   },
 })
@@ -126,5 +126,5 @@ rmSync(WORK, { recursive: true, force: true })
 const sum = createHash('sha256').update(readFileSync(SETUP)).digest('hex')
 const sums = join(RELEASE, 'SHA256SUMS.txt')
 const lines = (existsSync(sums) ? readFileSync(sums, 'utf8') : '').split('\n').filter((l) => l.trim() && !l.endsWith('-Setup.exe'))
-writeFileSync(sums, [...lines, `${sum}  XIUMI-AI-Studio-${VERSION}-Setup.exe`].join('\n') + '\n')
+writeFileSync(sums, [...lines, `${sum}  Xiora-AI-Studio-${VERSION}-Setup.exe`].join('\n') + '\n')
 console.log(`\n完成：${SETUP}（${mb(statSync(SETUP).size)}）\n${sum}`)

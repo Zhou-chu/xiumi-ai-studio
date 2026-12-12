@@ -1,4 +1,4 @@
-// 打包版入口（XIUMI AI Studio.exe 加载 app/server.cjs 后运行这里）。
+// 打包版入口（Xiora AI Studio.exe 加载 app/server.cjs 后运行这里）。
 // 负责：日志、单实例、端口选择、打开浏览器、退出与残留清理。所有提示都是中文，窗口就是“运行中”的标志。
 import { spawn } from 'node:child_process'
 import { accessSync, constants, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +19,7 @@ export interface RunningInfo {
   version?: string
 }
 
-/** 询问某个端口上是不是 XIUMI AI Studio，是的话返回它的信息 */
+/** 询问某个端口上是不是 Xiora AI Studio，是的话返回它的信息 */
 export async function probe(port: number, timeoutMs = 1500): Promise<RunningInfo | null> {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/app/info`, { signal: AbortSignal.timeout(timeoutMs) })
@@ -99,7 +99,7 @@ function waitAndExit(code: number): Promise<never> {
 }
 
 export async function main() {
-  process.title = 'XIUMI AI Studio'
+  process.title = 'Xiora AI Studio'
   try {
     mkdirSync(DATA, { recursive: true })
     accessSync(DATA, constants.W_OK)
@@ -118,12 +118,12 @@ export async function main() {
   }
 
   console.log(line)
-  console.log(' XIUMI AI Studio 正在启动…')
+  console.log(' Xiora AI Studio 正在启动…')
   const ports = preferredPorts()
   const running = await findRunning(DATA, ports)
   if (running) {
     const url = `http://127.0.0.1:${running}/`
-    console.log(` 已经有一个 XIUMI AI Studio 在运行，已为你打开：${url}`)
+    console.log(` 已经有一个 Xiora AI Studio 在运行，已为你打开：${url}`)
     console.log(' 本窗口 5 秒后自动关闭。')
     openBrowser(url)
     setTimeout(() => process.exit(0), 5000)

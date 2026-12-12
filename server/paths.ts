@@ -3,7 +3,7 @@
 //
 // 两种运行方式：
 // - 源码运行（pnpm dev / pnpm start）：资源和数据都在仓库内，数据默认 <仓库>/data，配置读 <仓库>/.env
-// - 打包运行（XIUMI AI Studio.exe）：资源在程序目录 app/ 下（只读），数据在用户目录（可写，升级、删除程序都不影响）
+// - 打包运行（Xiora AI Studio.exe）：资源在程序目录 app/ 下（只读），数据在用户目录（可写，升级、删除程序都不影响）
 //
 // 环境变量优先级：系统环境变量 > <仓库>/.env（仅源码运行）> <数据目录>/.env
 import { existsSync } from 'node:fs'
@@ -31,12 +31,20 @@ function loadEnv(file: string) {
 // 先读仓库 .env：它可以指定 DATA_DIR
 if (!PACKAGED) loadEnv(join(ROOT, '.env'))
 
-/** 打包版的默认数据目录：%LOCALAPPDATA%\XIUMI AI Studio */
-export function defaultUserDataDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  // macOS：~/Library/Application Support/XIUMI AI Studio（应用包本身只读）
-  if (platform === 'darwin') return join(env.HOME || homedir(), 'Library', 'Application Support', 'XIUMI AI Studio')
-  const base = env.LOCALAPPDATA || (env.APPDATA ? join(env.APPDATA, '..', 'Local') : join(homedir(), 'AppData', 'Local'))
-  return join(base, 'XIUMI AI Studio')
+export const APP_NAME = 'Xiora AI Studio'
+/** 改名前的产品名：旧版本的数据文件夹用的是它 */
+export const LEGACY_APP_NAME = 'XIUMI AI Studio'
+
+/** 打包版的默认数据目录：%LOCALAPPDATA%\Xiora AI Studio */
+export function defaultUserDataDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (p: string) => boolean = existsSync): string {
+  // macOS：~/Library/Application Support/Xiora AI Studio（应用包本身只读）
+  const base = platform === 'darwin'
+    ? join(env.HOME || homedir(), 'Library', 'Application Support')
+    : env.LOCALAPPDATA || (env.APPDATA ? join(env.APPDATA, '..', 'Local') : join(homedir(), 'AppData', 'Local'))
+  const dir = join(base, APP_NAME)
+  const legacy = join(base, LEGACY_APP_NAME)
+  // 从改名前的版本升级：新文件夹还没有、旧文件夹有数据时继续用旧文件夹，项目和设置不会“消失”
+  return !exists(dir) && exists(legacy) ? legacy : dir
 }
 
 export const DATA = resolve(process.env.XIUMI_DATA_DIR ?? process.env.DATA_DIR ?? (PACKAGED ? defaultUserDataDir() : join(ROOT, 'data')))
