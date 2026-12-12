@@ -75,8 +75,8 @@ function launch(exe = EXE, env: NodeJS.ProcessEnv = ENV): Run {
   // 工作目录故意设为别处：程序不能依赖工作目录
   const proc = spawn(exe, [], { cwd: BASE, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let out = ''
-  proc.stdout!.on('data', (d) => (out += d))
-  proc.stderr!.on('data', (d) => (out += d))
+  proc.stdout!.setEncoding('utf8').on('data', (d) => (out += d))
+  proc.stderr!.setEncoding('utf8').on('data', (d) => (out += d))
   const exit = new Promise<number | null>((r) => proc.on('exit', (c) => r(c)))
   return { proc, out: () => out, exit }
 }
@@ -152,8 +152,9 @@ await check('zip 解压后文件齐全，exe 带版本信息', () => {
   assert(v.startsWith('Xiora AI Studio'), v)
   return v
 })
-await check('首次启动并输出中文提示与地址', () => {
-  assert(a.out().includes('退出：关闭此窗口'), '缺少退出说明')
+await check('首次启动并输出中文提示与地址', async () => {
+  // 地址和退出说明来自不同的写入，管道可以分批送达。
+  await waitFor(() => a.out().includes('退出：关闭此窗口'), 5_000, '启动输出：缺少退出说明')
   return a.url
 })
 await check('默认数据目录为 %LOCALAPPDATA%\\Xiora AI Studio，程序目录与工作目录无关', async () => {
