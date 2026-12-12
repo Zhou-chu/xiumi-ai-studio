@@ -240,12 +240,8 @@ test('AI 写文案、按标准名称套用模板模块并安排照片，再按�
   const first = async () => Promise.all([0, 1, 2].map(base))
   const before = await first()
   expect(new Set(before).size).toBe(3)
-  // 相邻的大图拖动时页面可能滚动，落点不一定是第二张：只要求恰好有两张互换了位置
-  const diagnostic = process.env.XIUMI_PHOTO_DRAG_DIAGNOSTIC
-  if (diagnostic === 'observe' || diagnostic === 'native') await diagnosePhotoDrag(page, photos, testInfo, diagnostic)
-  else await photos.nth(0).dragTo(photos.nth(1))
+  // 先确认浏览器真的开始拖动，再滚到第二张图并检查落点；不合成 DragEvent。
+  await diagnosePhotoDrag(page, photos, testInfo, 'native')
   await expect(page.locator('.toast')).toContainText('已交换两张照片')
-  const after = await first()
-  expect([...after].sort()).toEqual([...before].sort())
-  expect(after.filter((s, i) => s !== before[i])).toHaveLength(2)
+  expect(await first()).toEqual([before[1], before[0], before[2]])
 })
