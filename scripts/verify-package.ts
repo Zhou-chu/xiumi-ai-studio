@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { zipSync } from 'fflate'
 import sharp from 'sharp'
-import { sharpNativePackage } from './verifyPackageNative'
+import { sharpNativePackage, windowsPowerShellOptions, windowsSystemTool } from './verifyPackageNative'
 
 const ROOT = join(import.meta.dirname, '..')
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
@@ -30,8 +30,8 @@ if (!existsSync(ZIP)) {
  * 去掉 PSModulePath 让 5.1 用自己的默认模块路径，出错时以非 0 退出。
  */
 function windowsPowerShell(command: string, env: Record<string, string>, stdio: 'inherit' | 'pipe' = 'pipe'): string {
-  const { PSModulePath: _ignored, ...rest } = process.env
-  return execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${command}`], { env: { ...rest, ...env }, encoding: 'utf8', stdio })?.trim() ?? ''
+  const invocation = windowsPowerShellOptions(command, env)
+  return execFileSync(invocation.executable, invocation.args, { env: invocation.env, encoding: 'utf8', stdio })?.trim() ?? ''
 }
 
 // 用 Windows 自带的解压（PowerShell Expand-Archive）解压交付的 zip，和队员的操作一致
@@ -96,7 +96,7 @@ async function start(env = ENV) {
 }
 const timeout = <T>(p: Promise<T>, ms: number, what: string) => Promise.race([p, new Promise<never>((_, j) => setTimeout(() => j(new Error(`超时：${what}`)), ms))])
 const portOpen = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) }).then(() => true, () => false)
-const exeProcesses = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq XIUMI AI Studio.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes('XIUMI AI Studio.exe')).length
+const exeProcesses = () => execFileSync(windowsSystemTool('tasklist'), ['/FI', 'IMAGENAME eq XIUMI AI Studio.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes('XIUMI AI Studio.exe')).length
 
 async function api(url: string, path: string, init: RequestInit & { json?: unknown } = {}) {
   const headers: Record<string, string> = { origin: url, ...(init.headers as Record<string, string>) }
@@ -164,7 +164,7 @@ await check('默认数据目录为 %LOCALAPPDATA%\\XIUMI AI Studio，程序目�
   return data.dataDir
 })
 await check('只监听 127.0.0.1', () => {
-  const lines = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`:${PORT} `) && l.includes('LISTENING'))
+  const lines = execFileSync(windowsSystemTool('netstat'), ['-ano', '-p', 'TCP'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`:${PORT} `) && l.includes('LISTENING'))
   assert(lines.length && lines.every((l) => l.includes(`127.0.0.1:${PORT}`)), lines.join(' | ') || '未找到监听')
 })
 await check('前端页面可访问', async () => {
@@ -290,7 +290,7 @@ await check('重启后项目、版本、模板、主题、素材、AI 设置与�
   return `${as.data.length} 张素材`
 })
 await check('强制结束后可以重新启动（残留运行记录不影响）', async () => {
-  execFileSync('taskkill', ['/PID', String(b.proc.pid), '/T', '/F'], { stdio: 'ignore' })
+  execFileSync(windowsSystemTool('taskkill'), ['/PID', String(b.proc.pid), '/T', '/F'], { stdio: 'ignore' })
   await timeout(b.exit, 10_000, '强制结束失败')
   assert(existsSync(join(DATA, 'runtime.json')), '预期留下运行记录')
   const c = await start()
