@@ -51,3 +51,22 @@
   .canvas-wrap > .canvas-scroll > .phone { max-width: 100%; }
   .modal-mask > .modal { max-width: calc(100vw - 16px); }
 }
+
+/* Phones use the same compact disclosure in light and dark UI modes. */
+@media (max-width: 700px) {
+  .app > .toolbar { position: relative; overflow: visible; }
+  .app > .toolbar > .toolbar-overflow { display: block; position: static; flex: none; }
+  :root:not([data-color-mode='dark']) .app > .toolbar > .toolbar-overflow { order: 12; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary {
+    display: none; position: absolute; z-index: 30; top: 100%; right: 8px;
+    width: min(240px, calc(100% - 16px)); max-height: 60dvh; overflow-y: auto;
+    flex-direction: column; align-items: stretch; gap: 6px; padding: 8px;
+    background: var(--ui-panel, var(--panel)); color: var(--ui-text, var(--text));
+    border: 1px solid var(--ui-line, var(--line)); border-radius: 8px;
+  }
+  .app > .toolbar > .toolbar-overflow[data-open='true'] > .toolbar-secondary { display: flex; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary > button,
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary select { min-height: 44px; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary > button { text-align: left; }
+}

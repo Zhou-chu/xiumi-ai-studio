@@ -22,9 +22,11 @@ async function selectTheme(page: Page, mode: 'light' | 'dark') {
   await exposeSecondary(page)
   await page.getByTestId('color-mode-select').selectOption(mode)
   await expect(page.locator('.workspace')).toBeVisible()
-  if (await page.getByTestId('toolbar-more').isVisible() && await page.getByTestId('toolbar-more').getAttribute('aria-expanded') === 'true') {
-    await page.getByTestId('toolbar-more').click()
-  }
+  await dismissSecondary(page)
+}
+async function dismissSecondary(page: Page) {
+  const more = page.getByTestId('toolbar-more')
+  if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'true') await more.click()
 }
 async function showWorkspace(page: Page, view: 'left' | 'canvas' | 'right') {
   const button = page.getByTestId(`workspace-${view}`)
@@ -90,19 +92,22 @@ for (const viewport of viewports) {
       const theme = page.getByRole('combobox', { name: '界面主题', exact: true })
       await selectTheme(page, 'light')
       await expect(page.locator('html')).toHaveAttribute('data-color-mode', 'light')
+      await exposeSecondary(page, theme)
       await expectFitsWidth(theme, viewport.width)
+      await dismissSecondary(page)
       const lightToolbar = await page.locator('.toolbar').evaluate(el => getComputedStyle(el).backgroundColor)
       const article = page.getByTestId('canvas')
       const before = await article.innerHTML()
       await expect(page.locator('.toast')).toHaveCount(0)
       const lightArticle = await article.screenshot({ animations: 'disabled' })
       await test.info().attach(`${viewport.name}-light`, { body: await page.screenshot(), contentType: 'image/png' })
+      await exposeSecondary(page, theme)
       await theme.selectOption('dark')
       await expect(page.locator('html')).toHaveAttribute('data-color-mode', 'dark')
       expect(await page.locator('.toolbar').evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(lightToolbar)
       await exposeSecondary(page)
       await expectFitsWidth(theme, viewport.width)
-      await page.getByTestId('toolbar-more').click()
+      await dismissSecondary(page)
       expect(await article.innerHTML()).toBe(before)
       expect(await article.screenshot({ animations: 'disabled' })).toEqual(lightArticle)
       await test.info().attach(`${viewport.name}-dark`, { body: await page.screenshot(), contentType: 'image/png' })
@@ -149,7 +154,12 @@ for (const viewport of viewports) {
         expect(await body.evaluate(el => el.scrollWidth - el.clientWidth), `${trigger} must not require sideways form scrolling`).toBeLessThanOrEqual(1)
         await close.tap()
         await expect(dialog).toHaveCount(0)
-        await expect(page.getByTestId(trigger)).toBeFocused()
+        if (trigger === 'open-ai-settings') {
+          await expect(page.getByTestId(trigger)).toBeHidden()
+          await expect(page.getByTestId('toolbar-more')).toBeFocused()
+        } else {
+          await expect(page.getByTestId(trigger)).toBeFocused()
+        }
       }
       // Reopening and Escape must not leave a mask over the editor.
       await page.getByTestId('open-export').tap()

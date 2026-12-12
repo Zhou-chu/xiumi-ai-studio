@@ -378,6 +378,7 @@ export function Toolbar() {
   const moreRef = useRef<HTMLDivElement>(null)
   const moreButton = useRef<HTMLButtonElement>(null)
   const closeSecondaryModal = () => {
+    setMoreOpen(false)
     setModal('')
     if (moreButton.current?.getClientRects().length) moreButton.current.focus()
   }

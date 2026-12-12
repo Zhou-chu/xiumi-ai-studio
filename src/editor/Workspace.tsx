@@ -92,6 +92,7 @@ export function Workspace({ children }: { children: ReactNode }) {
     }
   }, [])
   const defaults = defaultWidths()
+  // ARIA follows the next rendered widths, including the CSS defaults restored by Home.
   const shown = effectiveWidths(widths, box, defaults)
   useEffect(() => {
     document.body.classList.toggle('resizing', dragging !== null)
@@ -104,9 +105,9 @@ export function Workspace({ children }: { children: ReactNode }) {
       className={`panel-resizer ${side} ${dragging === side ? 'on' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-valuenow={shown[side] ?? current(side)}
+      aria-valuenow={shown[side] ?? defaults[side]}
       aria-valuemin={PANEL_LIMITS[side][0]}
-      aria-valuemax={box > 0 ? clampWidth(side, PANEL_LIMITS[side][1], box, shown[side === 'left' ? 'right' : 'left'] ?? current(side === 'left' ? 'right' : 'left')) : PANEL_LIMITS[side][1]}
+      aria-valuemax={box > 0 ? clampWidth(side, PANEL_LIMITS[side][1], box, shown[side === 'left' ? 'right' : 'left'] ?? defaults[side === 'left' ? 'right' : 'left']) : PANEL_LIMITS[side][1]}
       aria-label={side === 'left' ? '拖动调整左侧栏宽度' : '拖动调整右侧栏宽度'}
       title="拖动或方向键调整宽度，双击或 Home 恢复默认"
       tabIndex={0}
