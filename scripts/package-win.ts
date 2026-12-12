@@ -14,15 +14,16 @@
 // 需要：Windows x64、已执行 pnpm install。首次运行会下载 Node.js 运行时到 .cache/（之后离线可用）。
 import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, sep } from 'node:path'
+import { dirname, join } from 'node:path'
 import { build } from 'esbuild'
-import { unzipSync, Zip, ZipDeflate } from 'fflate'
+import { unzipSync } from 'fflate'
 import { rcedit } from 'rcedit'
 import sharp from 'sharp'
 import { copyDir } from './fsutil'
 import { copyRuntimeDependencies } from './runtimeDependencies'
+import { planWindowsZip, writeWindowsZip } from './windowsZip'
 
 const require = createRequire(import.meta.url)
 const ROOT = join(import.meta.dirname, '..')
@@ -218,38 +219,14 @@ writeFileSync(join(APP, 'version.json'), JSON.stringify({ version: VERSION, node
 
 // ---------- 8. zip ----------
 step('压缩为 zip')
-function listFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listFiles(join(dir, e.name)) : [join(dir, e.name)]))
-}
-// Windows 自带解压（资源管理器「全部解压」、Expand-Archive）受 260 字符路径上限约束，且「全部解压」默认再套一层同名文件夹。
-// zip 条目名留到 150 字符以内，给解压目标（如 C:\Users\<用户名>\Downloads\<包名>\）留出 110 字符。
-const MAX_ENTRY = 150
-const zipEntries = listFiles(OUT).map((file) => ({ file, name: `${NAME}/${relative(OUT, file).split(sep).join('/')}` }))
-const tooLong = zipEntries.filter((e) => e.name.length > MAX_ENTRY)
-const longest = zipEntries.reduce((a, b) => (b.name.length > a.name.length ? b : a))
+const { entries: zipEntries, longest } = planWindowsZip(OUT, NAME)
 console.log(`  最长条目 ${longest.name.length} 字符：${longest.name}`)
-if (tooLong.length) {
-  throw new Error(`${tooLong.length} 个 zip 条目超过 ${MAX_ENTRY} 字符，Windows 自带解压会失败：\n${tooLong.slice(0, 10).map((e) => `  ${e.name.length}  ${e.name}`).join('\n')}`)
-}
 const zipPath = `${OUT}.zip`
-await new Promise<void>((resolve, reject) => {
-  const ws = createWriteStream(zipPath)
-  const zip = new Zip((err, chunk, final) => {
-    if (err) return reject(err)
-    ws.write(chunk)
-    if (final) ws.end(resolve)
-  })
-  for (const { file, name } of zipEntries) {
-    const f = new ZipDeflate(name, { level: 6 })
-    zip.add(f)
-    f.push(readFileSync(file), true)
-  }
-  zip.end()
-})
+await writeWindowsZip(zipPath, zipEntries)
 
 const exeBuf = readFileSync(EXE)
 const zipBuf = readFileSync(zipPath)
-const folderSize = listFiles(OUT).reduce((n, f) => n + statSync(f).size, 0)
+const folderSize = zipEntries.reduce((n, { file }) => n + statSync(file).size, 0)
 const sums = `${sha256(exeBuf)}  ${NAME}/XIUMI AI Studio.exe\n${sha256(zipBuf)}  ${NAME}.zip\n`
 writeFileSync(join(RELEASE, 'SHA256SUMS.txt'), sums)
 rmSync(WORK, { recursive: true, force: true })
