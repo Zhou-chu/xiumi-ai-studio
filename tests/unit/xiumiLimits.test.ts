@@ -29,3 +29,8 @@ it('keeps safely split content complete and bounded', () => {
   expect(parts.every(p => p.length <= 120000)).toBe(true)
   expect(parts.map(p => p.slice(9, -10)).join('')).toBe(html.slice(9, -10))
 })
+
+it('does not split an oversized animation SVG into visually broken pieces', () => {
+  const paths = Array.from({ length: 600 }, () => `<path d="${'M1 1 '.repeat(60)}"></path>`).join('')
+  expect(() => checkedXiumiParts(`<section><svg>${paths}</svg></section>`)).toThrow(/手动拆分/)
+})

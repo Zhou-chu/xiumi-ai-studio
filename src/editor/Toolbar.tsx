@@ -245,7 +245,7 @@ function ExportModal({ onClose }: { onClose: () => void }) {
             </button>
           )}
           <button
-            disabled={!!busy || replayOnly}
+            disabled={!!busy}
             data-testid="xiumi-package"
             onClick={() =>
               runXiumi(async () => {
@@ -257,7 +257,7 @@ function ExportModal({ onClose }: { onClose: () => void }) {
               })
             }
           >
-            {xiumi?.localImages ? '下载 HTML 和图片包（手动替换）' : '下载 HTML'}
+            {replayOnly ? '下载秀米导入文件（不上传）' : xiumi?.localImages ? '下载 HTML 和图片包（手动替换）' : '下载 HTML'}
           </button>
         </div>
         {!replayOnly && <p className="hint">
