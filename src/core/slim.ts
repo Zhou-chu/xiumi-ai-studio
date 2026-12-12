@@ -125,11 +125,16 @@ export function slimPath(d: string, tol = 0.02): string | null {
     return true
   }
   for (const t of tokens) {
-    if (/[A-Z]/.test(t)) {
+    if (/^[MLHVCSQTZ]$/.test(t)) {
       if (!flush()) return null
       cmd = t
       buf = []
-    } else buf.push(Number(t))
+    } else {
+      const coordinate = Number(t)
+      // Relative segments subtract two rounded coordinates in hundredths.
+      if (!Number.isFinite(coordinate) || Math.abs(coordinate) > Number.MAX_SAFE_INTEGER / 200) return null
+      buf.push(coordinate)
+    }
   }
   if (!flush()) return null
   // 连续的直线段：简化折线
@@ -255,7 +260,8 @@ export function slimHtml(html: string, parse: Parse = defaultParse): SlimResult 
     for (const el of [svg, ...Array.from(svg.querySelectorAll('*'))]) {
       for (const a of COLOR_ATTRS) {
         const v = el.getAttribute(a)
-        if (v) el.setAttribute(a, shortColor(v))
+        // SVG paint servers use case-sensitive fragment IDs, not colors.
+        if (v && !/url\(/i.test(v)) el.setAttribute(a, shortColor(v))
       }
       if (el.localName === 'path') {
         const d = el.getAttribute('d')

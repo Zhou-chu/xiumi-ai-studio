@@ -70,6 +70,16 @@ describe('压缩装饰图形的路径', () => {
     const d = wave(40)
     expect(points(slimPath(d, 0)!)).toHaveLength(points(d).length)
   })
+  it('保留从设计软件导入的 SVG 科学记数法坐标，包括大写 E', () => {
+    const expected = slimPath('M100 2L130 14L155 3')
+    expect(expected).not.toBeNull()
+    expect(slimPath('M1E2 20e-1L1.3E+2 14L155 3')).toBe(expected)
+    expect(points(expected!)).toEqual([[100, 2], [130, 14], [155, 3]])
+  })
+  it('超出压缩器可安全取整的路径保持原样', () => {
+    expect(slimPath('M1e309 5L130 14')).toBeNull()
+    expect(slimPath('M1e16 5L130 14')).toBeNull()
+  })
   it('弧线、相对坐标的路径原样保留', () => {
     expect(slimPath('M10 10A5 5 0 011 20')).toBeNull()
     expect(slimPath('m10 10l5 5')).toBeNull()
@@ -104,6 +114,14 @@ describe('压缩整篇', () => {
       expect(t.hasAttribute('font-family')).toBe(false)
       expect(t.getAttribute('opacity')).toBe('0.6')
     }
+  })
+  it('保留 SVG 渐变引用中区分大小写的标识，只压缩实际颜色', () => {
+    const original = '<svg><defs><linearGradient id="AABBCC"><stop stop-color="#AABBCC"></stop></linearGradient></defs><rect width="20" height="10" fill="url(#AABBCC)" stroke="#FFFFFF"></rect></svg>'
+    const doc = parse(slimHtml(original, parse).html)
+    expect(doc.querySelector('linearGradient')?.id).toBe('AABBCC')
+    expect(doc.querySelector('rect')?.getAttribute('fill')).toBe('url(#AABBCC)')
+    expect(doc.querySelector('rect')?.getAttribute('stroke')).toBe('#fff')
+    expect(doc.querySelector('stop')?.getAttribute('stop-color')).toBe('#abc')
   })
   it('再压一次不会更改，也不会变长', () => {
     const again = slimHtml(r.html, parse)
