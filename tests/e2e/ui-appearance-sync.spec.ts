@@ -32,7 +32,7 @@ test('migrates a saved fork theme, syncs custom chrome across tabs, and leaves t
   const other = await context.newPage()
   await other.goto('/')
   await expect(other.locator('html')).toHaveAttribute('data-ui-theme', 'mono-dark')
-  const entry = page.getByTestId('open-data-backup')
+  const entry = page.getByRole('button', { name: '数据与备份', exact: true })
   await openSecondary(page, entry)
   await entry.click()
   await page.getByTestId('ui-accent-teal').click()
