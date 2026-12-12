@@ -37,7 +37,7 @@ export function TemplateModules({ template, onClose, onSaved }: { template: Temp
   const [measured, setMeasured] = useState(0)
   useEffect(() => {
     let live = true
-    measureRatios(blocks, knownRatios()).then((r) => live && Object.keys(r).length && setMeasured((n) => n + 1))
+    measureRatios(blocks, knownRatios()).then((r) => live && Object.keys(r).length && setMeasured((n) => n + 1)).catch(() => { /* Keep the existing fallback roles when optional measurement fails. */ })
     return () => { live = false }
   }, [blocks])
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 名称记忆载入、图片比例量完后重新识别

@@ -14,17 +14,20 @@ export async function measureRatios(blocks: Block[], known: Record<string, numbe
         new Promise<void>((resolve) => {
           const img = new Image()
           img.referrerPolicy = 'no-referrer'
-          const timer = setTimeout(resolve, 6000)
-          img.onload = () => {
+          let settled = false
+          const finish = (loaded = false) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            img.onload = null
+            img.onerror = null
             // 原图很小的是图标：记为 0，不当作照片位
-            if (img.naturalWidth) out[src] = img.naturalWidth < 300 ? 0 : img.naturalHeight / img.naturalWidth
-            clearTimeout(timer)
+            if (loaded && img.naturalWidth) out[src] = img.naturalWidth < 300 ? 0 : img.naturalHeight / img.naturalWidth
             resolve()
           }
-          img.onerror = () => {
-            clearTimeout(timer)
-            resolve()
-          }
+          const timer = setTimeout(finish, 6000)
+          img.onload = () => finish(true)
+          img.onerror = () => finish()
           img.src = src
         }),
     ),

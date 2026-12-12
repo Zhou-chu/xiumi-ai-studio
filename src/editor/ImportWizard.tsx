@@ -178,7 +178,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
   useEffect(() => {
     if (!templates.length) return
     let live = true
-    measureRatios(templates.flatMap((t) => normalizeBlocks(t.blocks)), knownRatios()).then((r) => live && Object.keys(r).length && setRatioV((n) => n + 1))
+    measureRatios(templates.flatMap((t) => normalizeBlocks(t.blocks)), knownRatios()).then((r) => live && Object.keys(r).length && setRatioV((n) => n + 1)).catch(() => { /* Keep the existing fallback roles when optional measurement fails. */ })
     return () => { live = false }
   }, [templates])
   useEffect(() => {
