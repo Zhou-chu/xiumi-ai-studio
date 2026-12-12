@@ -23,7 +23,7 @@ vi.mock('../../server/net', () => ({ safeFetch: boundary.safeFetch, WECHAT_IMAGE
 vi.mock('../../server/importer', () => ({ importFile: boundary.importFile }))
 vi.mock('../../server/articleImages', () => ({ importArticleImages: boundary.importArticleImages }))
 vi.mock('../../server/aiModels', () => ({ probeEfforts: boundary.probeEfforts }))
-vi.mock('../../server/aiEdit', () => ({ editPrompt: boundary.editPrompt, scopeEditResult: boundary.scopeEditResult }))
+vi.mock('../../server/aiEdit', async importActual => ({ ...await importActual<typeof import('../../server/aiEdit')>(), editPrompt: boundary.editPrompt, scopeEditResult: boundary.scopeEditResult }))
 vi.mock('../../server/aiSuggestion', () => ({ suggestionPrompt: boundary.suggestionPrompt, readSuggestion: boundary.readSuggestion, SUGGESTION_SYSTEM: 'suggest' }))
 vi.mock('../../src/core/roles', () => ({ isRoleId: (value: unknown) => value === 'heading' }))
 vi.mock('../../server/store', async () => {
@@ -196,7 +196,8 @@ describe('application HTTP routes with isolated dependencies', () => {
     await json('/api/ai/suggest-instruction','POST',{})
     expect((await json('/api/ai/edit','POST',{selectedId:0})).status).toBe(400)
     expect((await json('/api/ai/edit','POST',{selectedId:''})).status).toBe(400)
-    await json('/api/ai/edit','POST',{context:{focus:{id:'b'}},instruction:'edit'})
+    const edited=await json('/api/ai/edit','POST',{context:{focus:{id:'b'}},instruction:'edit'})
+    expect(edited.body).toEqual({...payload,selectionPolicy:'strict',ignoredOps:0})
     expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,'b')
     await json('/api/ai/edit','POST',{instruction:'all'})
     expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,undefined)

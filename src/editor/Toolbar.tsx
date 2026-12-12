@@ -4,11 +4,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { compileDoc, variantUrl } from '../core/compiler'
 import { docToMarkdown } from '../core/exporters'
 import { displayHtml } from '../core/images'
+import { slimHtml } from '../core/slim'
+import { DataModal } from './DataModal'
+import { DRAFT_LIMIT, draftLength, DraftLengthPanel } from './DraftLength'
 import { checkedXiumiParts, splitForXiumi, xiumiReport, xiumiSvgBoxes } from '../core/xiumiExport'
 import { AiSettingsModal } from './AiSettingsModal'
-import { api, type VersionSummary } from './api'
+import { api, type AppInfo, type Asset, type VersionSummary } from './api'
 import { Modal } from './Modal'
-import { normalizeDoc, saveConflictCopy, saveNow, useStore } from './store'
+import { flushSave, normalizeDoc, saveConflictCopy, saveNow, useStore } from './store'
 import { assertReplayCanPublish, compileForWechat, copyRichText, download, hasReplay, REPLAY_LOCAL_ONLY, standaloneHtml, xiumiPackage, xiumiUploaded, type ImageMode } from './wechatOutput'
 
 const ArticleImportModal = lazy(() => import('./ArticleImport').then((m) => ({ default: m.ArticleImportModal })))
@@ -142,6 +145,8 @@ function ExportModal({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState('')
   const [report, setReport] = useState<{ charCount: number; warnings: string[] } | null>(null)
   const [draftOpen, setDraftOpen] = useState(false)
+  /** 压缩 HTML（看起来不变）：超出草稿箱上限时默认打开 */
+  const [slim, setSlim] = useState(() => draftLength(doc).raw >= DRAFT_LIMIT)
   useEffect(() => {
     api.wechatStatus().then(setWx).catch(() => setWx({ configured: false }))
   }, [])
@@ -167,7 +172,11 @@ function ExportModal({ onClose }: { onClose: () => void }) {
     setBusy('准备中…')
     try {
       assertReplayCanPublish(doc)
-      const compiled = compileForWechat(doc, mode, setBusy).then((r) => (setReport(r), r.html))
+      const compiled = compileForWechat(doc, mode, setBusy).then((result) => {
+        const html = slim ? slimHtml(result.html).html : result.html
+        setReport({ ...result, charCount: html.length })
+        return html
+      })
       const how = await copyRichText(compiled)
       notify(`已复制（${how === 'clipboard-api' ? '富文本' : '兼容模式'}），到公众号后台编辑器中 Ctrl+V 粘贴`)
     } catch (e: any) {
@@ -180,6 +189,7 @@ function ExportModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="导出与发布" onClose={onClose} width={620}>
       {replayOnly && <p className="warn" role="status">{REPLAY_LOCAL_ONLY}</p>}
+      <DraftLengthPanel doc={doc} slim={slim} setSlim={setSlim} />
       <section className="export-section">
         <h4>复制到公众号后台</h4>
         {!replayOnly && <><div className="seg">
@@ -276,12 +286,12 @@ function ExportModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </section>
-      {draftOpen && <DraftModal onClose={() => setDraftOpen(false)} />}
+      {draftOpen && <DraftModal slim={slim} onClose={() => setDraftOpen(false)} />}
     </Modal>
   )
 }
 
-function DraftModal({ onClose }: { onClose: () => void }) {
+function DraftModal({ onClose, slim }: { onClose: () => void; slim: boolean }) {
   const doc = useStore((s) => s.doc)
   const notify = useStore((s) => s.notify)
   const [confirmed, setConfirmed] = useState(false)
@@ -292,10 +302,12 @@ function DraftModal({ onClose }: { onClose: () => void }) {
   const push = async () => {
     try {
       setBusy('上传图片…')
+      assertReplayCanPublish(doc)
       const r = await compileForWechat(doc, 'wechat', setBusy)
-      if (r.charCount >= 20000) throw new Error(`正文 HTML ${r.charCount} 字符，超过接口 20,000 字符上限。请精简模块，或使用“复制到公众号后台”。`)
+      const html = slim ? slimHtml(r.html).html : r.html
+      if (html.length >= DRAFT_LIMIT) throw new Error(`正文 HTML ${html.length} 字符${slim ? '（已压缩）' : ''}，超过接口 20,000 字符上限。可以在「导出与发布」里${slim ? '' : '勾选压缩 HTML、'}拆成几篇，或使用“复制到公众号后台”。`)
       setBusy('创建草稿…')
-      const res = await api.wechatDraft({ title: doc.title, author: doc.author, digest: doc.digest, html: r.html, cover: cover!, confirm: true })
+      const res = await api.wechatDraft({ title: doc.title, author: doc.author, digest: doc.digest, html, cover: cover!, confirm: true })
       setResult(`草稿已创建，media_id：${res.media_id}。请到公众号后台「草稿箱」中检查后再手动发布。`)
       notify('已推送到草稿箱')
     } catch (e: any) {
@@ -335,11 +347,40 @@ export function Toolbar() {
   const canUndo = useStore((s) => s.past.length > 0)
   const canRedo = useStore((s) => s.future.length > 0)
   const { undo, redo, setDocFields } = useStore.getState()
-  const [modal, setModal] = useState<'' | 'preview' | 'versions' | 'export' | 'import' | 'ai' | 'article' | 'project-backup'>('')
+  const [modal, setModal] = useState<'' | 'preview' | 'versions' | 'export' | 'import' | 'ai' | 'article' | 'project-backup' | 'data'>('')
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [quitStatus, setQuitStatus] = useState<'' | 'pending' | 'accepted'>('')
+  const quitPending = useRef(false)
+  useEffect(() => {
+    let active = true
+    void api.appInfo().then(info => { if (active) setAppInfo(info) }, () => {})
+    return () => { active = false }
+  }, [])
+  const quitDesktop = async () => {
+    if (!appInfo?.canQuit || quitPending.current) return
+    quitPending.current = true
+    setQuitStatus('pending')
+    try {
+      await flushSave()
+      const result = await api.quit()
+      if (!result.ok) throw new Error('程序未确认退出')
+      setQuitStatus('accepted')
+      useStore.getState().notify('已请求退出桌面程序')
+    } catch (error) {
+      useStore.getState().notify(`未退出：${error instanceof Error ? error.message : '请重试'}`, 'error')
+      quitPending.current = false
+      setQuitStatus('')
+    }
+  }
   const [wizardTemplates, setWizardTemplates] = useState<string[] | undefined>()
+  const [wizardArticle, setWizardArticle] = useState<{ text: string; images: Asset[] }>()
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   const moreButton = useRef<HTMLButtonElement>(null)
+  const closeSecondaryModal = () => {
+    setModal('')
+    if (moreButton.current?.getClientRects().length) moreButton.current.focus()
+  }
   useEffect(() => {
     if (!moreOpen || modal) return
     const outside = (event: PointerEvent) => {
@@ -361,6 +402,7 @@ export function Toolbar() {
   useEffect(() => {
     // 从「模板」面板打开时带上预选的模板
     const open = (e: Event) => {
+      setWizardArticle(undefined)
       setWizardTemplates((e as CustomEvent<{ templateIds?: string[] }>).detail?.templateIds)
       setModal('import')
     }
@@ -385,7 +427,7 @@ export function Toolbar() {
       <button className="toolbar-undo" onClick={undo} disabled={!canUndo} title="撤销 Ctrl+Z" aria-label="撤销"><span aria-hidden="true">↶</span><span className="toolbar-action-label"> 撤销</span></button>
       <button className="toolbar-redo" onClick={redo} disabled={!canRedo} title="重做 Ctrl+Y" aria-label="重做"><span aria-hidden="true">↷</span><span className="toolbar-action-label"> 重做</span></button>
       <button onClick={() => setModal('article')} data-testid="open-article-import"><span className="toolbar-legacy-icon" aria-hidden="true">⤓ </span><span className="toolbar-label-full">导入推文</span><span className="toolbar-label-short" aria-hidden="true">导入</span></button>
-      <button className="accent" onClick={() => (setWizardTemplates(undefined), setModal('import'))} data-testid="open-import"><span className="toolbar-legacy-icon" aria-hidden="true">✨ </span><span className="toolbar-label-full">AI 一键排版</span><span className="toolbar-label-short" aria-hidden="true">AI 排版</span></button>
+      <button className="accent" onClick={() => (setWizardTemplates(undefined), setWizardArticle(undefined), setModal('import'))} data-testid="open-import"><span className="toolbar-legacy-icon" aria-hidden="true">✨ </span><span className="toolbar-label-full">AI 一键排版</span><span className="toolbar-label-short" aria-hidden="true">AI 排版</span></button>
       <button onClick={() => setModal('preview')} data-testid="open-preview"><span className="toolbar-legacy-icon" aria-hidden="true">📱 </span><span className="toolbar-label-full">手机预览</span><span className="toolbar-label-short" aria-hidden="true">预览</span></button>
       <div className="toolbar-overflow" ref={moreRef} data-open={moreOpen}>
         <button ref={moreButton} className="toolbar-more" type="button" data-testid="toolbar-more"
@@ -394,30 +436,36 @@ export function Toolbar() {
           <ColorModeControl />
           <button onClick={() => (saveNow(), setModal('versions'))}>历史版本</button>
           <button onClick={() => setModal('project-backup')}>项目和素材备份</button>
+          <button onClick={() => setModal('data')} data-testid="open-data" title="数据保存位置、备份与恢复、从旧版本迁移">数据与备份</button>
+          {appInfo?.canQuit && <button data-testid="quit-app" disabled={!!quitStatus} onClick={() => void quitDesktop()}>{quitStatus ? '正在保存并退出…' : '保存并退出程序'}</button>}
           <button onClick={() => setModal('ai')} data-testid="open-ai-settings"><span className="toolbar-legacy-icon" aria-hidden="true">⚙ </span>AI 模型</button>
         </div>
       </div>
       <button className="primary" onClick={() => setModal('export')} data-testid="open-export"><span className="toolbar-label-full">导出 / 发布</span><span className="toolbar-label-short" aria-hidden="true">导出</span></button>
       {modal === 'preview' && <PhonePreview html={compileDoc(doc).html} title="手机预览" onClose={() => setModal('')} />}
-      {modal === 'versions' && <VersionsModal onClose={() => setModal('')} />}
+      {modal === 'versions' && <VersionsModal onClose={closeSecondaryModal} />}
       {modal === 'export' && <ExportModal onClose={() => setModal('')} />}
-      {modal === 'ai' && <AiSettingsModal onClose={() => setModal('')} />}
+      {modal === 'ai' && <AiSettingsModal onClose={closeSecondaryModal} />}
       {modal === 'project-backup' && (
         <Suspense fallback={null}>
-          <ProjectBackupModal onClose={() => setModal('')} />
+          <ProjectBackupModal onClose={closeSecondaryModal} />
         </Suspense>
       )}
+      {modal === 'data' && <DataModal info={appInfo} onClose={closeSecondaryModal} />}
       {modal === 'article' && (
         <Suspense fallback={null}>
-          <ArticleImportModal onClose={() => setModal('')} />
+          <ArticleImportModal onClose={() => setModal('')} onRelayout={article => { setWizardTemplates(undefined); setWizardArticle(article); setModal('import') }} />
         </Suspense>
       )}
       {modal === 'import' && (
         <Suspense fallback={null}>
-          <ImportWizard onClose={() => setModal('')} initialTemplates={wizardTemplates} />
+          <ImportWizard onClose={() => setModal('')} initialTemplates={wizardTemplates} initialText={wizardArticle?.text} initialImages={wizardArticle?.images} />
         </Suspense>
       )}
     </header>
+      {quitStatus === 'accepted' && <div className="quit-screen" role="status" data-testid="quit-screen">
+        <div><h2>退出请求已确认</h2><p>当前内容已保存，可以关闭此页面。</p></div>
+      </div>}
       {saveConflict && <div role="alert" className="save-conflict">
         <span>其他页面已修改此稿。你的内容仍在当前页。</span>
         <button disabled={saveStatus === 'saving'} onClick={() => void saveConflictCopy()}>另存冲突副本</button>

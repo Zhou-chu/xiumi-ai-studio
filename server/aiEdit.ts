@@ -1,3 +1,33 @@
+type EditSelection = string | string[] | undefined
+
+/** Accept both request formats without letting either silently broaden selection. */
+export function resolveEditSelection(context: { focus?: { id?: unknown; ids?: unknown } } | undefined, requestedId?: unknown, requestedIds?: unknown): EditSelection {
+  const invalid = (): never => { throw Object.assign(new Error('无效的选中模块，请重新选择'), { status: 400 }) }
+  const validId = (id: unknown): id is string => typeof id === 'string' && id.length > 0
+  const list = (value: unknown): string[] => {
+    if (!Array.isArray(value) || !value.length || !value.every(validId) || new Set(value).size !== value.length) return invalid()
+    return value
+  }
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id))
+  const focus = context?.focus
+  if (focus !== undefined && (!focus || (focus.id === undefined && focus.ids === undefined))) invalid()
+  if (focus?.id !== undefined && !validId(focus.id)) invalid()
+  const requested = Array.isArray(requestedId) ? list(requestedId) : requestedId
+  if (requested !== undefined && !Array.isArray(requested) && !validId(requested)) invalid()
+  const explicit = requestedIds === undefined ? undefined : list(requestedIds)
+  const focused = focus?.ids === undefined ? undefined : list(focus.ids)
+  const ids = explicit ?? (Array.isArray(requested) ? requested : focused)
+  if (ids) {
+    if ((focused && !same(focused, ids)) || (Array.isArray(requested) && !same(requested, ids))) invalid()
+    if (typeof requested === 'string' && (!ids.includes(requested) || (!explicit && ids.length !== 1))) invalid()
+    if (validId(focus?.id) && (!ids.includes(focus.id) || (!focused && ids.length !== 1))) invalid()
+    if (typeof requested === 'string' && validId(focus?.id) && requested !== focus.id) invalid()
+    return [...ids]
+  }
+  if (typeof requested === 'string' && validId(focus?.id) && requested !== focus.id) invalid()
+  return typeof requested === 'string' ? requested : validId(focus?.id) ? focus.id : undefined
+}
+
 /** Selection is an explicit boundary, not a suggestion the model can ignore. */
 export function editPrompt(context: any, instruction: unknown, selectedId?: string | string[]): string {
   if (selectedId !== undefined) {

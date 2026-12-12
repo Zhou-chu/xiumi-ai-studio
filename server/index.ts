@@ -1,17 +1,12 @@
-import { join } from 'node:path'
-import { createApp } from './app'
-import { ROOT } from './store'
-import { aiStatus } from './ai'
-import { wechatStatus } from './wechat'
-
-try {
-  process.loadEnvFile(join(ROOT, '.env'))
-} catch {
-  /* 没有 .env 时使用默认配置 */
-}
+// 源码运行入口（pnpm dev / pnpm start / E2E）：只监听回环地址，端口来自 API_PORT。
+// 打包版的入口是 launcher.ts。
+import { createApp, statusLine } from './app'
 
 const port = Number(process.env.API_PORT ?? 5174)
-createApp().listen(port, '127.0.0.1', async () => {
-  const ai = await aiStatus()
-  console.log(`XIUMI AI Studio API http://127.0.0.1:${port}  AI:${ai.enabled ? `${ai.name} / ${ai.model}` : '规则模式'}  微信:${wechatStatus().configured ? '已配置' : '未配置'}`)
+const server = createApp({ port: () => port }).listen(port, '127.0.0.1', async () => {
+  console.log(await statusLine(port))
+})
+server.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `端口 ${port} 已被占用：可能已有一个 XIUMI AI Studio 在运行，或用 API_PORT 指定其他端口` : e)
+  process.exit(1)
 })

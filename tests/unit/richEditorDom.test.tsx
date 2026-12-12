@@ -30,11 +30,15 @@ it('exposes existing custom typography and changes/reset font size and explicit 
  expect(host.textContent).toContain('原字体');expect(host.textContent).toContain('17px');expect(host.textContent).toContain('选中文字');expect((host.querySelector('[data-content]') as HTMLElement).style.fontSize).toBe('22px')
  set('[aria-label="正文字体"]',TEXT_FONTS[0].value);expect(h.chain.setFontFamily).toHaveBeenCalledWith(TEXT_FONTS[0].value);set('[aria-label="正文字体"]','');expect(h.chain.unsetFontFamily).toHaveBeenCalled()
  set('[aria-label="正文字号"]','20px');expect(h.chain.setFontSize).toHaveBeenCalledWith('20px');set('[aria-label="正文字号"]','');expect(h.chain.unsetFontSize).toHaveBeenCalled()
- set('[aria-label="正文文字颜色"]','#123456');expect(h.chain.setColor).toHaveBeenCalledWith('#123456')
+ act(()=>host.querySelector<HTMLButtonElement>('[data-testid="rich-color"]')!.click())
+ set('[data-testid="rich-color-custom"]','#123456');expect(h.chain.setColor).toHaveBeenCalledWith('#123456')
  const listener=vi.fn();window.addEventListener('keydown',listener);act(()=>host.querySelector('.rich-toolbar')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true})));expect(listener).not.toHaveBeenCalled();window.removeEventListener('keydown',listener)
 })
 it('runs every formatting action with explicit pressed states and keeps clicks inside editor',async()=>{
  h.active=new Set(['bold','italic','underline','highlight','bulletList','orderedList']);h.align='left';h.attrs={fontFamily:TEXT_FONTS[0].value,fontSize:'20px',color:'#abcdef'};await render()
+ const color=()=>act(()=>host.querySelector<HTMLButtonElement>('[data-testid="rich-color"]')!.click())
+ color();act(()=>host.querySelector<HTMLButtonElement>('[aria-label="主色"]')!.click())
+ color();act(()=>host.querySelector<HTMLButtonElement>('[data-testid="rich-color-reset"]')!.click())
  const listener=vi.fn();window.addEventListener('click',listener)
  for(const b of Array.from(host.querySelectorAll<HTMLButtonElement>('.rich-toolbar button'))){if(b.getAttribute('aria-label')==='链接')continue;const down=new MouseEvent('mousedown',{bubbles:true,cancelable:true});act(()=>b.dispatchEvent(down));expect(down.defaultPrevented).toBe(true);act(()=>b.click())}
  expect(listener).not.toHaveBeenCalled();window.removeEventListener('click',listener)
@@ -47,4 +51,4 @@ it('handles link removal, a valid new link, cancellation and default empty selec
  const link=()=>act(()=>host.querySelector<HTMLButtonElement>('[aria-label="链接"]')!.click());link();expect(h.chain.setLink).toHaveBeenCalledWith({href:'https://example.com'});prompt.mockReturnValue(null);link();expect(h.chain.setLink).toHaveBeenCalledTimes(1);h.active.add('link');await render();link();expect(h.chain.unsetLink).toHaveBeenCalled()
  const editor=h.editor;await act(async()=>root.unmount());expect(editor.destroy).toHaveBeenCalled();root=createRoot(host)
 })
-it('renders defensive toolbar defaults before editor selection state is available',async()=>{h.stateAbsent=true;await render();expect(host.querySelector<HTMLSelectElement>('[aria-label="正文字体"]')!.value).toBe('');expect(host.querySelector<HTMLInputElement>('[aria-label="正文文字颜色"]')!.value).toBe('#222222');expect(host.querySelector('[aria-label="斜体"]')!.getAttribute('aria-pressed')).toBe('false')})
+it('renders defensive toolbar defaults before editor selection state is available',async()=>{h.stateAbsent=true;await render();expect(host.querySelector<HTMLSelectElement>('[aria-label="正文字体"]')!.value).toBe('');expect(host.querySelector('[data-testid="rich-color"]')!.getAttribute('aria-expanded')).toBe('false');expect(host.querySelector('[aria-label="斜体"]')!.getAttribute('aria-pressed')).toBe('false')})

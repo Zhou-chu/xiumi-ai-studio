@@ -1,6 +1,7 @@
 import type { ArticleImageResult } from '../../server/articleImages'
 import type { ComponentDraft, LibraryComponent } from '../core/components'
 import type { RoleId } from '../core/roles'
+import type { TemplateMemory } from '../core/templateMemory'
 import type { Block, Doc, ImageRef, Theme } from '../core/types'
 
 export interface Asset {
@@ -79,7 +80,37 @@ export interface Template {
   themeOverrides?: Doc['themeOverrides']
   /** 模块 id → 标准名称（用户确认过的）；没有时套用前自动识别 */
   roles?: Record<string, RoleId>
+  /** 套用时做过的选择，下次沿用 */
+  memory?: TemplateMemory
   createdAt: number
+}
+
+export interface AppInfo {
+  app: string
+  version: string
+  /** 是否为打包版（XIUMI AI Studio.exe） */
+  packaged: boolean
+  port: number | null
+  dataDir: string
+  envFile: string
+  envExists: boolean
+  logDir: string
+  canQuit: boolean
+  canOpenFolder: boolean
+}
+export interface MergePlanView {
+  source: string
+  target: string
+  counts: Record<string, { add: number; skip: number; label: string }>
+  ignored: number
+  ai: { add: string[]; skip: string[]; withKeys: boolean }
+  env: { source: string; target: string; action: 'copy' | 'exists' } | null
+}
+export interface MergeResult {
+  copied: number
+  skipped: number
+  aiAdded: number
+  envCopied: boolean
 }
 
 export class ApiError extends Error {
@@ -139,7 +170,9 @@ export const api = {
   saveTemplate: (name: string, blocks: Block[], theme?: Pick<Doc, 'themeId' | 'themeOverrides'>) =>
     req<Template>('POST', '/api/templates', { name, blocks, themeId: theme?.themeId, themeOverrides: theme?.themeOverrides }),
   deleteTemplate: async (id: string) => req('DELETE', `/api/templates/${resourceId(id)}`),
-  updateTemplate: async (id: string, patch: { name?: string; roles?: Record<string, RoleId> }) => req<Template>('PUT', `/api/templates/${resourceId(id)}`, patch),
+  updateTemplate: async (id: string, patch: { name?: string; roles?: Record<string, RoleId>; memory?: TemplateMemory | null }) => req<Template>('PUT', `/api/templates/${resourceId(id)}`, patch),
+  roleMemory: () => req<Record<string, RoleId>>('GET', '/api/role-memory'),
+  saveRoleMemory: (patch: { set?: Record<string, RoleId>; remove?: string[] }) => req<Record<string, RoleId>>('PUT', '/api/role-memory', patch),
   components: () => req<LibraryComponent[]>('GET', '/api/components'),
   saveComponent: (draft: ComponentDraft) => req<{ component: LibraryComponent; duplicate: boolean }>('POST', '/api/components', draft),
   updateComponent: async (id: string, patch: { name?: string; tags?: string[]; kind?: string; role?: RoleId }) => req<LibraryComponent>('PUT', `/api/components/${resourceId(id)}`, patch),
@@ -164,12 +197,26 @@ export const api = {
   aiCopywrite: (body: { brief: string; style: string; length: string; levels: number; extra: string; previous?: string; revise?: string; profileId?: string }) => req<{ markdown?: string }>('POST', '/api/ai/copywrite', body),
   aiEnrichCopy: (body: { text: string; photos: unknown[]; keep: string[]; profileId?: string }) => req<{ markdown?: string; changes?: string[] }>('POST', '/api/ai/enrich-copy', body),
   aiPlacePhotos: (body: unknown) => req<{ placements?: unknown[] }>('POST', '/api/ai/place-photos', body),
-  aiSuggestInstruction: (context: unknown, profileId?: string, selectedId?: string | string[], signal?: AbortSignal) => req<{ suggestion: string }>('POST', '/api/ai/suggest-instruction', { context, profileId, selectedId }, signal),
-  aiEdit: (context: unknown, instruction: string, profileId?: string, selectedId?: string | string[]) => req<{ summary: string; ops: any[] }>('POST', '/api/ai/edit', { context, instruction, profileId, selectedId }),
+  aiSuggestInstruction: (context: unknown, profileId?: string, selectedId?: string | string[], signal?: AbortSignal) => req<{ suggestion: string }>('POST', '/api/ai/suggest-instruction', { context, profileId, ...(Array.isArray(selectedId) ? { selectedIds: selectedId } : { selectedId }) }, signal),
+  aiEdit: (context: unknown, instruction: string, profileId?: string, selectedId?: string | string[]) => req<{ summary: string; ops: any[]; selectionPolicy?: 'strict' | 'filter'; ignoredOps?: number }>('POST', '/api/ai/edit', { context, instruction, profileId, ...(Array.isArray(selectedId) ? { selectedIds: selectedId } : { selectedId }) }),
   fetchReference: (url: string) => req<{ html: string }>('POST', '/api/reference/fetch', { url }),
   fetchArticle: (url: string) => req<{ html: string }>('POST', '/api/article/fetch', { url }),
   importArticleImages: (urls: string[]) => req<ArticleImageResult[]>('POST', '/api/assets/import-article', { urls }),
   fetchAssets: (urls: string[]) => req<Record<string, Asset>>('POST', '/api/assets/fetch', { urls }),
+
+  appInfo: () => req<AppInfo>('GET', '/api/app/info'),
+  openFolder: (target: 'data' | 'logs' | 'env') => req<{ opened: boolean; path: string }>('POST', '/api/app/open', { target }),
+  quit: () => req<{ ok: boolean }>('POST', '/api/app/quit', {}),
+  restoreUpload(file: File) {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ token: string; plan: MergePlanView }>('POST', '/api/data/restore', fd)
+  },
+  restoreApply: (token: string) => req<MergeResult>('POST', `/api/data/restore/${resourceId(token)}/apply`, {}),
+  migratePreview: (path: string) => req<{ plan: MergePlanView }>('POST', '/api/data/migrate/preview', { path }),
+  migrateApply: (path: string) => req<MergeResult>('POST', '/api/data/migrate/apply', { path }),
+
+  replayGlyphs: (images: string[]) => req<Record<string, string>>('POST', '/api/replay/glyphs', { images }),
 
   wechatStatus: () => req<{ configured: boolean; appid: string }>('GET', '/api/wechat/status'),
   wechatUploadImages: (urls: string[]) => req<Record<string, string>>('POST', '/api/wechat/upload-images', { urls }),

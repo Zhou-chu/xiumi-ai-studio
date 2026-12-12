@@ -8,7 +8,7 @@ export default mergeConfig(base, defineConfig({
     maxWorkers: 2,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}', 'server/**/*.ts', 'scripts/**/*.ts', 'templates/**/*.mjs'],
+      include: ['src/**/*.{ts,tsx}', 'server/**/*.ts', 'mcp/**/*.ts', 'scripts/**/*.ts', 'templates/**/*.mjs'],
       exclude: ['**/*.d.ts'],
       reporter: ['text', 'json', 'json-summary', 'html', 'lcov'],
       reportsDirectory: 'coverage',

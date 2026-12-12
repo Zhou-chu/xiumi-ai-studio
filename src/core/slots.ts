@@ -4,6 +4,7 @@ import { collapseNewlineWhitespace } from './textLinear'
 // 表单改字换图、AI 修改导入内容、套用模板生成新推文，都只替换槽位里的文字和图片地址，结构与样式保持原样。
 import { variantUrl } from './compiler'
 import { splitDecls } from './sanitize'
+import { safeColor } from './style'
 import type { ImageRef } from './types'
 
 export type SlotRole = 'title' | 'body' | 'caption' | 'label' | 'number'
@@ -24,6 +25,8 @@ export interface ImageSlot {
   src: string
   /** 装饰图（图标、花边、动图贴纸、内嵌小图）：套用模板时保留原图 */
   decor: boolean
+  /** 只因为地址像 PNG 才算装饰（公众号里的照片也常存成 PNG）：有实测比例时以比例为准 */
+  soft?: boolean
 }
 export type Slot = TextSlot | ImageSlot
 export type Parse = (s: string) => Document
@@ -184,19 +187,27 @@ function textSlot(id: string, node: Node, ctx: Element): TextSlot {
   return { id, kind: 'text', role, text, max, tight }
 }
 
-function isDecorImg(img: Element) {
+/**
+ * 装饰图：'hard' 一定是装饰（内嵌小图、动图贴纸、很窄的图标）；
+ * 'soft' 只因为地址像 PNG——公众号的花边、标题字图多是 PNG，但截图、人像也常存成 PNG，
+ * 所以这类图量过原图比例后可以改判为照片（见 isPhotoSlot）。
+ */
+function decorKind(img: Element): 'hard' | 'soft' | null {
   const src = img.getAttribute('src') ?? ''
-  // 内嵌小图、动图贴纸；公众号里的 PNG 多是花边、标题字图和图标，照片几乎都是 JPG
-  if (/^data:/i.test(src) || /wx_fmt=(gif|png)|mmbiz_(gif|png)|\.gif(\?|$)/i.test(src)) return true
+  if (/^data:/i.test(src) || /wx_fmt=gif|mmbiz_gif|\.gif(\?|$)/i.test(src)) return 'hard'
   // 自身或外层容器很窄：图标、小装饰（三栏照片约 33%，仍算照片位）
   for (let cur: Element | null = img, depth = 0; cur && depth < 4; cur = cur.parentElement, depth++) {
     const st = cur.getAttribute('style') ?? ''
     const px = st.match(/(?:^|;)\s*(?:max-)?width:\s*([\d.]+)px/i)?.[1]
-    if (px && Number(px) > 0 && Number(px) < 120) return true
+    if (px && Number(px) > 0 && Number(px) < 120) return 'hard'
     const pct = st.match(/(?:^|;)\s*width:\s*([\d.]+)%/i)?.[1]
-    if (pct && Number(pct) < 24) return true
+    if (pct && Number(pct) < 24) return 'hard'
   }
-  return false
+  return /wx_fmt=png|mmbiz_png/i.test(src) ? 'soft' : null
+}
+
+function isDecorImg(img: Element) {
+  return decorKind(img) !== null
 }
 
 interface Hit {
@@ -209,7 +220,10 @@ function scan(root: Element): Hit[] {
   const hits: Hit[] = []
   let t = 0
   let im = 0
-  const addImg = (img: Element) => hits.push({ slot: { id: `i${im++}`, kind: 'image', src: img.getAttribute('src') ?? '', decor: isDecorImg(img) }, node: img })
+  const addImg = (img: Element) => {
+    const kind = decorKind(img)
+    hits.push({ slot: { id: `i${im++}`, kind: 'image', src: img.getAttribute('src') ?? '', decor: kind !== null, ...(kind === 'soft' && { soft: true }) }, node: img })
+  }
   const visit = (el: Element) => {
     for (const n of Array.from(el.childNodes)) {
       if (n.nodeType === 3) {
@@ -259,9 +273,11 @@ function ratioOf(img: Element, src: string, ratios?: Record<string, number>): nu
  * ratios 由浏览器测得：值为高宽比，0 表示原图太小（图标）。
  */
 export function isPhotoSlot(s: ImageSlot, ratios?: Record<string, number>) {
-  if (s.decor) return false
   const r = ratios?.[s.src]
-  return r === undefined || (r >= 0.45 && r <= 2.2)
+  const fits = r !== undefined && r >= 0.45 && r <= 2.2
+  // 只因 PNG 算装饰的图：量过比例、不是细长条也不是图标，就是照片
+  if (s.decor) return !!s.soft && fits
+  return r === undefined || fits
 }
 
 export const fitOf = (ratio: number) => `100:${Math.min(999, Math.max(1, Math.round(ratio * 100)))}`
@@ -351,6 +367,32 @@ export function extractFrames(html: string, opts: { parse?: Parse; ratios?: Reco
   return scan(root).flatMap(({ slot, node }) => {
     if (slot.kind !== 'image' || !isPhotoSlot(slot, opts.ratios)) return []
     const f = frameOf(node as Element, root)
+    const decorated = f !== node || /border|radius|shadow|padding/i.test(f.getAttribute('style') ?? '')
+    return decorated ? [f.outerHTML] : []
+  })
+}
+
+/**
+ * 带图注的单图框：在图片框外再向外一层层扩，直到再往外就会包进别的照片、图形文字或一整段正文。
+ * 只剩一张照片和一两行短图注的最外层容器，就是一个可整体复用的“单图”模块。
+ */
+function captionedFrameOf(img: Element, root: Element): Element {
+  let el = frameOf(img, root)
+  for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+    const photos = Array.from(p.querySelectorAll('img')).filter((x) => !isDecorImg(x))
+    if (photos.length > 1 || p.querySelector('text, foreignObject')) break
+    if ((p.textContent ?? '').replace(INVISIBLE, '').replace(/\s+/g, '').length > 40) break
+    el = p
+  }
+  return el
+}
+
+/** 模板里的“单图”框（含图注）：每个照片位一份，有相框装饰的才算；光秃的照片不算 */
+export function extractSingleFrames(html: string, opts: { parse?: Parse; ratios?: Record<string, number> } = {}): string[] {
+  const root = rootOf(html, opts.parse ?? defaultParse)
+  return scan(root).flatMap(({ slot, node }) => {
+    if (slot.kind !== 'image' || !isPhotoSlot(slot, opts.ratios)) return []
+    const f = captionedFrameOf(node as Element, root)
     const decorated = f !== node || /border|radius|shadow|padding/i.test(f.getAttribute('style') ?? '')
     return decorated ? [f.outerHTML] : []
   })
@@ -621,4 +663,287 @@ export function setSlotAlign(html: string, id: string, align: Align, parse: Pars
 /** Read-only correspondence between stable scan order and actual rendered nodes. */
 export function readSlotNodes(root: Element): Array<{ slot: Slot; node: Node }> {
   return scan(root)
+}
+
+// ---------- 文字样式与组件定位 ----------
+
+/** 一处文字当前的样式；null 表示没有明确设置（跟随外层，界面上显示默认值） */
+export interface SlotTypo {
+  /** 字号（px） */
+  size: number | null
+  italic: boolean
+  underline: boolean
+  strike: boolean
+  /** 行间距（倍） */
+  lineHeight: number | null
+  /** 字间距（px） */
+  letterSpacing: number | null
+  /** 段落间距：文字块下方的外边距（px） */
+  paraSpacing: number | null
+  /** 左右边距：文字块左右外边距（px，两侧相同时才有值） */
+  sideMargin: number | null
+}
+export type TypoPatch = Partial<SlotTypo>
+
+/** 界面上显示的默认值：正文 14 号、行距 2.00 倍、字间距 1px，段距和左右边距为 0 */
+export const TYPO_DEFAULTS = { size: 14, lineHeight: 2, letterSpacing: 1, paraSpacing: 0, sideMargin: 0 } as const
+export const TYPO_LIMITS = {
+  size: [8, 96],
+  lineHeight: [0.5, 5],
+  letterSpacing: [-2, 20],
+  paraSpacing: [0, 100],
+  sideMargin: [0, 100],
+} as const
+
+const pxOf = (v: string): number | null => (/^-?\d+(\.\d+)?(px)?$/.test(v) && (v.endsWith('px') || parseFloat(v) === 0) ? parseFloat(v) : null)
+const r2 = (n: number) => Math.round(n * 100) / 100
+const elOf = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement)
+
+/** 从文字所在的元素向外，第一个明确设置了该属性的值 */
+function inherited<T>(start: Element | null, root: Element, pick: (el: Element) => T | undefined): T | undefined {
+  for (let el = start; el && el !== root; el = el.parentElement) {
+    const v = pick(el)
+    if (v !== undefined) return v
+  }
+  return undefined
+}
+
+type Sides = { top: number | null; right: number | null; bottom: number | null; left: number | null }
+
+/** 外边距简写（1~4 个值）和单边写法合并后的四边值 */
+function marginOf(el: Element): Sides {
+  const out: Sides = { top: null, right: null, bottom: null, left: null }
+  const short = declOf(el, 'margin').split(/\s+/).filter(Boolean).map(pxOf)
+  if (short.length && short.length <= 4 && short.every((v) => v !== null)) {
+    const [a, b = a, c = a, d = b] = short as number[]
+    Object.assign(out, { top: a, right: b, bottom: c, left: d })
+  }
+  for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+    const v = declOf(el, `margin-${side}`)
+    if (v) out[side] = pxOf(v)
+  }
+  return out
+}
+
+function readTypo(node: Node, root: Element): SlotTypo {
+  const start = elOf(node)
+  const size = inherited(start, root, (el) => pxOf(declOf(el, 'font-size')) ?? undefined) ?? null
+  const decorated = (re: RegExp, tags: string[]) => {
+    for (let el = start; el && el !== root; el = el.parentElement) {
+      if (tags.includes(tagOf(el)) || re.test(`${declOf(el, 'text-decoration')} ${declOf(el, 'text-decoration-line')}`)) return true
+    }
+    return false
+  }
+  const lh = inherited(start, root, (el) => {
+    const v = declOf(el, 'line-height')
+    if (!v || v === 'normal') return undefined
+    if (/^\d+(\.\d+)?$/.test(v)) return parseFloat(v)
+    const p = pxOf(v)
+    return p === null ? undefined : p / (size ?? 16)
+  })
+  const ls = inherited(start, root, (el) => {
+    const v = declOf(el, 'letter-spacing')
+    if (v === 'normal') return 0
+    return v ? pxOf(v) ?? undefined : undefined
+  })
+  const host = node.nodeType === 1 ? alignHost(node) : null
+  const m = host ? marginOf(host) : null
+  return {
+    size,
+    italic: inherited(start, root, (el) => (['em', 'i'].includes(tagOf(el)) ? true : declOf(el, 'font-style') ? /italic|oblique/.test(declOf(el, 'font-style')) : undefined)) ?? false,
+    underline: decorated(/underline/, ['u']),
+    strike: decorated(/line-through/, ['s', 'del', 'strike']),
+    lineHeight: lh === undefined ? null : r2(lh),
+    letterSpacing: ls ?? null,
+    paraSpacing: m ? m.bottom : null,
+    sideMargin: m && m.left !== null && m.left === m.right ? m.left : null,
+  }
+}
+
+/** 每个文字槽位的样式；图形里的文字（tight）位置和大小由图形决定，不提供 */
+export function slotTypos(html: string, parse: Parse = defaultParse): Record<string, SlotTypo | null> {
+  const root = rootOf(html, parse)
+  const out: Record<string, SlotTypo | null> = {}
+  for (const { slot, node } of scan(root)) if (slot.kind === 'text') out[slot.id] = slot.tight ? null : readTypo(node, root)
+  return out
+}
+
+const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
+const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** 槽位所在的块（段落、容器）；裸文字和行内槽位另包一层，不会改到旁边的内容 */
+function blockHost(hit: Hit, root: Element): Element {
+  let host = alignHost(hit.node)
+  if (!host) {
+    const inParagraph = hit.node.parentElement?.closest('p')
+    host = root.ownerDocument.createElement(inParagraph ? 'span' : 'section')
+    if (inParagraph) setDecl(host, 'display', 'block')
+    hit.node.parentNode!.insertBefore(host, hit.node)
+    host.append(hit.node)
+  }
+  return host
+}
+
+/** 槽位所在的行内元素；裸文字先包一层 span */
+function inlineHost(hit: Hit, root: Element): Element {
+  if (hit.node.nodeType === 1) return hit.node as Element
+  const host = root.ownerDocument.createElement('span')
+  hit.node.parentNode!.insertBefore(host, hit.node)
+  host.append(hit.node)
+  return host
+}
+
+/** 在宿主及其内部各处去掉同名属性，否则内层自己的写法会盖住新值 */
+function clearWithin(host: Element, ...props: string[]) {
+  for (const el of [host, ...Array.from(host.querySelectorAll('*'))]) for (const p of props) removeDecl(el, p)
+}
+
+/**
+ * 修改文字的样式。字号、斜体、下划线、删除线、字间距写在文字本身；
+ * 行间距、段落间距、左右边距写在文字所在的块上。patch 里值为 null 的项恢复为默认（去掉这处的设置）。
+ */
+export function setSlotTypo(html: string, id: string, patch: TypoPatch, parse: Parse = defaultParse): string {
+  const root = rootOf(html, parse)
+  const hit = scan(root).find((h) => h.slot.id === id && h.slot.kind === 'text' && !(h.slot as TextSlot).tight)
+  if (!hit) return html
+  const before = readTypo(hit.node, root)
+  const has = (k: keyof SlotTypo) => k in patch
+
+  // 行内：字号、字间距、斜体、下划线、删除线
+  if (has('size') || has('letterSpacing') || has('italic') || has('underline') || has('strike')) {
+    const host = inlineHost(hit, root)
+    if (has('size')) {
+      const v = numOrNull(patch.size)
+      clearWithin(host, 'font-size')
+      if (v !== null) setDecl(host, 'font-size', `${r2(clamp(v, TYPO_LIMITS.size))}px`)
+    }
+    if (has('letterSpacing')) {
+      const v = numOrNull(patch.letterSpacing)
+      clearWithin(host, 'letter-spacing')
+      if (v !== null) setDecl(host, 'letter-spacing', `${r2(clamp(v, TYPO_LIMITS.letterSpacing))}px`)
+    }
+    if (has('italic')) {
+      clearWithin(host, 'font-style')
+      if (patch.italic) setDecl(host, 'font-style', 'italic')
+      else if (readTypo(host, root).italic) setDecl(host, 'font-style', 'normal')
+    }
+    if (has('underline') || has('strike')) {
+      const underline = has('underline') ? !!patch.underline : before.underline
+      const strike = has('strike') ? !!patch.strike : before.strike
+      clearWithin(host, 'text-decoration', 'text-decoration-line')
+      const lines = [underline && 'underline', strike && 'line-through'].filter(Boolean).join(' ')
+      if (lines) setDecl(host, 'text-decoration', lines)
+    }
+  }
+
+  // 块级：行间距、段落间距、左右边距
+  if (has('lineHeight') || has('paraSpacing') || has('sideMargin')) {
+    const host = blockHost(hit, root)
+    if (has('lineHeight')) {
+      const v = numOrNull(patch.lineHeight)
+      clearWithin(host, 'line-height')
+      if (v !== null) setDecl(host, 'line-height', String(r2(clamp(v, TYPO_LIMITS.lineHeight))))
+    }
+    if (has('paraSpacing') || has('sideMargin')) {
+      // 外边距简写会盖住单边写法，先拆成四边再改
+      const m = marginOf(host)
+      removeDecl(host, 'margin')
+      for (const [side, v] of Object.entries(m)) if (v !== null) setDecl(host, `margin-${side}`, `${v}px`)
+      if (has('paraSpacing')) {
+        const v = numOrNull(patch.paraSpacing)
+        removeDecl(host, 'margin-bottom')
+        if (v !== null) setDecl(host, 'margin-bottom', `${r2(clamp(v, TYPO_LIMITS.paraSpacing))}px`)
+      }
+      if (has('sideMargin')) {
+        const v = numOrNull(patch.sideMargin)
+        removeDecl(host, 'margin-left')
+        removeDecl(host, 'margin-right')
+        if (v !== null) {
+          const px = `${r2(clamp(v, TYPO_LIMITS.sideMargin))}px`
+          setDecl(host, 'margin-left', px)
+          setDecl(host, 'margin-right', px)
+        }
+      }
+    }
+  }
+  return root.innerHTML
+}
+
+// ---------- 文字颜色 ----------
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/** SVG 图形里的文字用 fill 上色；foreignObject 里的内容是普通 HTML，仍用 color */
+const isSvgEl = (el: Element | null) => el?.namespaceURI === SVG_NS
+
+function removeDecl(el: Element, prop: string) {
+  if (!el.hasAttribute('style')) return
+  const rest = splitDecls(styleOf(el))
+    .filter((d) => d.slice(0, Math.max(0, d.indexOf(':'))).trim().toLowerCase() !== prop)
+    .map((d) => d.trim())
+    .filter(Boolean)
+  if (rest.length) el.setAttribute('style', rest.join('; '))
+  else el.removeAttribute('style')
+}
+
+/** 元素自身明确设置的文字颜色：HTML 是 color（含 <font color>），SVG 文字是 fill */
+function ownColor(el: Element): string {
+  if (isSvgEl(el)) return declOf(el, 'fill') || (el.getAttribute('fill') ?? '').trim().toLowerCase()
+  return declOf(el, 'color') || (tagOf(el) === 'font' ? (el.getAttribute('color') ?? '').trim().toLowerCase() : '')
+}
+
+/** 文字显示的颜色：从最长的一段文字向外找第一个明确设置的颜色；都没有时为 null（跟随外层） */
+function colorOf(node: Node, root: Element): string | null {
+  const texts = node.nodeType === 3 ? [node as Text] : textNodes(node)
+  if (!texts.length) return null
+  for (let el = longest(texts)?.parentElement; el && el !== root; el = el.parentElement) {
+    const c = ownColor(el)
+    if (c && c !== 'inherit' && c !== 'currentcolor') return c
+  }
+  return null
+}
+
+/** 每个文字槽位当前的颜色（原样返回样式里的写法，如 rgb(…)；null 为跟随外层） */
+export function slotColors(html: string, parse: Parse = defaultParse): Record<string, string | null> {
+  const root = rootOf(html, parse)
+  const out: Record<string, string | null> = {}
+  for (const { slot, node } of scan(root)) if (slot.kind === 'text') out[slot.id] = colorOf(node, root)
+  return out
+}
+
+/**
+ * 设置文字槽位的颜色；color 为 null 时去掉这处文字自带的颜色，跟随外层。
+ * 颜色写在槽位元素上，并去掉里面各段文字自己的颜色（否则内层颜色会盖住新颜色）；
+ * 与其他内容混排的散落文字先包一层行内 span，不影响旁边的内容；SVG 图形里的文字改 fill。
+ */
+export function setSlotColor(html: string, id: string, color: string | null, parse: Parse = defaultParse): string {
+  const value = color === null ? null : safeColor(color)
+  if (value === undefined) return html
+  const root = rootOf(html, parse)
+  const hit = scan(root).find((h) => h.slot.id === id && h.slot.kind === 'text')
+  if (!hit) return html
+  let host: Element
+  if (hit.node.nodeType === 3) {
+    // 散落文字自己没有颜色可去
+    if (value === null) return html
+    const doc = root.ownerDocument
+    host = isSvgEl(hit.node.parentElement) ? doc.createElementNS(SVG_NS, 'tspan') : doc.createElement('span')
+    hit.node.parentNode!.insertBefore(host, hit.node)
+    host.append(hit.node)
+  } else host = hit.node as Element
+  const svg = isSvgEl(host)
+  const clear = (el: Element) => {
+    if (svg) {
+      removeDecl(el, 'fill')
+      el.removeAttribute('fill')
+    } else {
+      removeDecl(el, 'color')
+      // 渐变字等写法会用它盖住 color
+      removeDecl(el, '-webkit-text-fill-color')
+      if (tagOf(el) === 'font') el.removeAttribute('color')
+    }
+  }
+  host.querySelectorAll('*').forEach(clear)
+  clear(host)
+  if (value) setDecl(host, svg ? 'fill' : 'color', value)
+  return root.innerHTML
 }

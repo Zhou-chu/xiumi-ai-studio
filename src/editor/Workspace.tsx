@@ -91,7 +91,8 @@ export function Workspace({ children }: { children: ReactNode }) {
       window.removeEventListener('resize', measure)
     }
   }, [])
-  const shown = effectiveWidths(widths, box)
+  const defaults = defaultWidths()
+  const shown = effectiveWidths(widths, box, defaults)
   useEffect(() => {
     document.body.classList.toggle('resizing', dragging !== null)
     return () => document.body.classList.remove('resizing')
@@ -149,7 +150,7 @@ export function Workspace({ children }: { children: ReactNode }) {
       }}
       style={{ ...(shown.left !== undefined && { ['--left-w' as string]: `${shown.left}px` }), ...(shown.right !== undefined && { ['--right-w' as string]: `${shown.right}px` }) }}
     >
-      <nav className="workspace-switcher" aria-label="编辑工作区">
+      <nav className="workspace-switcher" aria-label="工作区切换">
         {([['left', '资源'], ['canvas', '画布'], ['right', '属性']] as const).map(([value, label]) => (
           <button key={value} type="button" data-testid={`workspace-${value}`} aria-pressed={view === value}
             onClick={() => setView(value)}>{label}</button>

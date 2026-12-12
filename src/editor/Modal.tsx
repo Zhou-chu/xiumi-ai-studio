@@ -11,7 +11,8 @@ export function Modal({ title, children, onClose, width = 560 }: { title: string
     const trigger = document.activeElement as HTMLElement | null
     const isTop = () => [...document.querySelectorAll('[role="dialog"]')].at(-1) === dialog
     const items = () => [...dialog.querySelectorAll<HTMLElement>(focusable)].filter(el => {
-      if (el.closest('[role="dialog"]') !== dialog || el.closest('[hidden],[inert]') || el.matches(':disabled,[aria-disabled="true"],input[type="hidden"],[contenteditable="false"]')) return false
+      if (el.closest('[role="dialog"]') !== dialog || el.closest('[hidden],[inert]') ||
+        el.matches(':disabled,[aria-disabled="true"],input[type="hidden"],[contenteditable="false"],[tabindex="-1"]')) return false
       for (let node: HTMLElement | null = el; node && node !== dialog; node = node.parentElement) {
         const style = getComputedStyle(node)
         if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false
@@ -22,8 +23,8 @@ export function Modal({ title, children, onClose, width = 560 }: { title: string
     const k = (e: KeyboardEvent) => {
       if (!isTop()) return
       if (e.key === 'Escape') {
-        // Dismiss the active annotation first, without also closing its dialog.
-        if (document.querySelector('[data-help-open]') || dialog.querySelector('[data-model-picker-open]')) return
+        // Let an expanded picker or popup in this top dialog handle its first Escape.
+        if (dialog.querySelector('[data-model-picker-open], [data-help-open], [data-esc-first]')) return
         e.preventDefault()
         e.stopImmediatePropagation()
         close.current()

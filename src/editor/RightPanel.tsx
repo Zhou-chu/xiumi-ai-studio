@@ -224,7 +224,7 @@ function AiPanel() {
       const r = await api.aiEdit(aiContext(doc, selectedId), instruction, undefined, selectedId)
       if (generation !== request.current || !owns(epoch)) return
       if (useStore.getState().doc !== doc) throw new Error('文档已在请求期间发生变化，请重新生成修改建议')
-      propose(r.summary ?? 'AI 修改建议', Array.isArray(r.ops) ? r.ops : [], selectedId)
+      propose(r.summary ?? 'AI 修改建议', Array.isArray(r.ops) ? r.ops : [], selectedId, r)
     } catch (e: any) {
       if (generation === request.current && owns(epoch)) notify(e.message, 'error')
     } finally {
@@ -240,7 +240,7 @@ function AiPanel() {
       </p>
       <label className="field"><span>修改范围</span>
         <select data-testid="ai-edit-scope" value={scope} onChange={(e) => setScope(e.target.value as 'selection' | 'document')} disabled={busy}>
-          {selectedIds.length > 0 && <option value="selection">{selectedIds.length > 1 ? `已选 ${selectedIds.length} 个模块` : `仅选中模块：${selected?.type}（${selected?.id}）`}</option>}
+          {selectedIds.length > 0 && <option value="selection">{selectedIds.length > 1 ? `已选 ${selectedIds.length} 个模块` : `仅选中模块：${selected ? summarize(selected).trim().slice(0, 56) || blockLabel(selected) : ''}`}</option>}
           <option value="document">全文</option>
         </select>
       </label>
@@ -356,6 +356,7 @@ function MultiSelectionProperties({ blocks, ids }: { blocks: Doc['blocks']; ids:
   return (
     <div className="props-form" data-testid="multi-selection-properties">
       <h4>已选 {selected.length} 个模块</h4>
+      <Help title="多选属性">展开后可分别编辑模块的属性。左侧素材仍用于当前主选模块。</Help>
       {selected.map(item => <SelectedModuleProperties key={item.id} block={item} />)}
       <button className="danger" data-testid="delete-selected-blocks" onClick={() => useStore.getState().removeSelected()}>删除所选模块</button>
       <button onClick={() => useStore.getState().select(null)}>取消选择</button>
@@ -383,7 +384,7 @@ export function RightPanel() {
       </nav>
       <div className="panel-body">
         {tab === 'style' && (selectedIds.length > 1
-          ? <MultiSelectionProperties blocks={doc.blocks} ids={selectedIds} />
+          ? <MultiSelectionProperties key={doc.id} blocks={doc.blocks} ids={selectedIds} />
           : block ? <PropsForm key={block.id} block={block} /> : <DocSettings />)}
         {tab === 'theme' && <ThemePanel />}
         {tab === 'ai' && <AiPanel />}

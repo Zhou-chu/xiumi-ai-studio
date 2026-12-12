@@ -141,6 +141,7 @@ export function InlineReview() {
   const { resolveProposal, clearProposal, notify } = useStore.getState()
   return <div ref={ref} className="review-summary-bar" data-review-ui="true" data-testid="proposal" role="region" aria-label="完整模块修改审阅" onKeyDown={stopKeys} onClick={e => e.stopPropagation()}>
     <span data-testid="review-count">待审 {pending}</span>
+    {proposal.selectionPolicy === 'filter' && !!proposal.ignoredOps && <span role="status">服务端已过滤 {proposal.ignoredOps} 条范围外操作，请核对剩余修改。</span>}
     <button data-testid="review-open" onClick={() => { window.dispatchEvent(new CustomEvent('workspace-view', { detail: 'canvas' })); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-review-ui] [data-review-index="${proposal.items.findIndex(item => unresolved(item.status))}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' })) }}>定位建议</button>
     <details className="review-menu"><summary>批量与预览</summary><div className="review-batch-menu">
       <button onClick={() => { try { setPreview(compileDoc(previewProposal(proposal, doc)).html) } catch { notify('部分建议已变化，请逐条检查。', 'error') } }}>预览效果</button>

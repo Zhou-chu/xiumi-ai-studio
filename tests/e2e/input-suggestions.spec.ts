@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('contextual ghost text is opt-out, editable, and never auto-submitted', async ({ page }) => {
+test('contextual ghost text requires opt-in, is editable, and never auto-submitted', async ({ page }) => {
   const requests: any[] = []
   let edits = 0
   await page.route('**/api/ai/status', route => route.fulfill({ json: { enabled: true, name: 'Mock', model: 'mock', profileId: 'test' } }))
@@ -18,6 +18,11 @@ test('contextual ghost text is opt-out, editable, and never auto-submitted', asy
   await page.getByTestId('choose-narrative').click()
   await page.locator('[data-testid=canvas] [data-block-type=paragraph]').first().click()
   await page.getByTestId('tab-ai').click()
+  const option = page.getByLabel('自动生成输入建议')
+  await expect(option).not.toBeChecked()
+  await page.waitForTimeout(1600)
+  expect(requests).toHaveLength(0)
+  await option.check()
   const input = page.getByRole('textbox', { name: 'AI 修改指令' })
   await expect(input).toHaveAttribute('placeholder', '精简这段开头，保留活动事实')
   expect(requests).toHaveLength(1)
@@ -62,6 +67,7 @@ test('model settings changes outside AI tab invalidate a failed suggestion', asy
   await page.getByTestId('generate').click()
   await page.getByTestId('choose-narrative').click()
   await page.getByTestId('tab-ai').click()
+  await page.getByLabel('自动生成输入建议').check()
   await expect(page.getByRole('status').filter({ hasText: '自动建议暂不可用' })).toBeVisible()
   await page.getByTestId('tab-theme').click()
   // AiSettingsModal dispatches this after saving, including from non-AI tabs.

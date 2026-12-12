@@ -5,7 +5,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/r
 import StarterKit from '@tiptap/starter-kit'
 import { useEffect } from 'react'
 import { TEXT_FONTS, TEXT_SIZES } from '../core/textTypography'
-import { toHex } from '../core/color'
+import { ColorPicker } from './ColorPicker'
 import './text-typography.css'
 import type { RichText, Theme } from '../core/types'
 
@@ -124,14 +124,16 @@ export function RichEditor({ value, theme, onChange, onDone, fontSize }: Props) 
         </label>
         <span className="text-font-hint">{st?.empty ? '未选中文字：应用于随后输入' : '仅调整选中文字'}</span>
         <span className="sep" />
-        <label className="text-font-control">文字颜色<input type="color" aria-label="正文文字颜色" value={toHex(st?.color ?? '') ?? '#222222'} onChange={e => editor.chain().setColor(e.target.value).run()} /></label>
-        {btn('默认色', false, () => chain().unsetColor().run(), '恢复默认文字颜色')}
+        <ColorPicker
+          value={st?.color}
+          groups={[{ label: '主题色', colors: [{ color: c.primary, label: '主色' }, { color: c.accent, label: '强调色' }, { color: c.text, label: '正文色' }, { color: c.muted, label: '次要文字色' }] }]}
+          onPick={(color) => (color ? chain().setColor(color).run() : chain().unsetColor().run())}
+          testId="rich-color"
+        />
         {btn('B', st?.bold ?? false, () => chain().toggleBold().run(), '加粗（主题色）')}
         {btn('I', st?.italic ?? false, () => chain().toggleItalic().run(), '斜体')}
         {btn('U', st?.underline ?? false, () => chain().toggleUnderline().run(), '下划线')}
         {btn('高亮', st?.highlight ?? false, () => chain().toggleHighlight({ color: c.primarySoft }).run(), '背景高亮')}
-        {btn('主色', false, () => chain().setColor(c.primary).run(), '文字设为主题色')}
-        {btn('强调色', false, () => chain().setColor(c.accent).run(), '文字设为强调色')}
         {btn('清除', false, () => chain().unsetAllMarks().run(), '清除格式')}
         <span className="sep" />
         {btn('• 列表', st?.bullet ?? false, () => chain().toggleBulletList().run(), '无序列表')}

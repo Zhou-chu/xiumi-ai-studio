@@ -42,7 +42,7 @@ export function Help({ title, children }: { title: string; children: ReactNode }
     window.addEventListener('scroll', scroll, true)
     return () => { window.removeEventListener('pointerdown', outside); window.removeEventListener('keydown', escape, true); window.removeEventListener('resize', hide); window.removeEventListener('scroll', scroll, true) }
   }, [open, hide])
-  return <span className="help" ref={ref} onMouseEnter={() => { clear(); timer.current = setTimeout(show, 650) }} onMouseLeave={() => { clear(); if (!ref.current?.contains(document.activeElement)) timer.current = setTimeout(() => setOpen(false), 160) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) hide() }}>
+  return <span className="help" data-help-open={open ? '' : undefined} ref={ref} onMouseEnter={() => { clear(); timer.current = setTimeout(show, 650) }} onMouseLeave={() => { clear(); if (!ref.current?.contains(document.activeElement)) timer.current = setTimeout(() => setOpen(false), 160) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) hide() }}>
     <button type="button" className="help-trigger" aria-label={`${title}说明`} aria-expanded={open} aria-describedby={open ? id : undefined}
       onFocus={(e) => { if (keyboard.current || e.currentTarget.matches(':focus-visible')) show() }}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (open) hide(); else show() }}>
