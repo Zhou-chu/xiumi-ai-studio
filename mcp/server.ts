@@ -241,8 +241,13 @@ const toolResult = async (name: string, args: any) => {
 
 // ---------------------------------------------------------------- JSON-RPC / MCP
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
+const invalidRequest = () => ({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } })
 export async function handle(msg: any): Promise<any | null> {
-  const { id, method, params } = msg ?? {}
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return invalidRequest()
+  const { id, method, params, jsonrpc } = msg
+  // Older local callers omit jsonrpc. A provided version must still match.
+  if (typeof method !== 'string' || !method || (jsonrpc !== undefined && jsonrpc !== '2.0')) return invalidRequest()
+  if (id !== undefined && id !== null && typeof id !== 'string' && typeof id !== 'number') return invalidRequest()
   const reply = (result: unknown) => (id === undefined ? null : { jsonrpc: '2.0', id, result })
   const fail = (code: number, message: string) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message } })
   switch (method) {
@@ -256,8 +261,15 @@ export async function handle(msg: any): Promise<any | null> {
     case 'resources/list': return reply({ resources: [] })
     case 'prompts/list': return reply({ prompts: [] })
     default:
-      return method?.startsWith('notifications/') ? null : fail(-32601, `不支持的方法 ${method}`)
+      return method.startsWith('notifications/') ? null : fail(-32601, `不支持的方法 ${method}`)
   }
+}
+
+/** Shared decoding for newline and HTTP envelopes; valid notifications produce no reply. */
+export async function dispatchRpc(msg: unknown) {
+  if (!Array.isArray(msg)) return handle(msg)
+  if (!msg.length) return invalidRequest()
+  return (await Promise.all(msg.map(handle))).filter(reply => reply !== null)
 }
 
 // ---------------------------------------------------------------- 传输层
@@ -282,7 +294,7 @@ function runCli() {
       let body: any
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {} } catch { return send(400, { error: 'JSON 无法解析' }) }
       if (url.pathname === '/mcp') {
-        const out = Array.isArray(body) ? (await Promise.all(body.map(handle))).filter(Boolean) : await handle(body)
+        const out = await dispatchRpc(body)
         if (out === null || (Array.isArray(out) && !out.length)) { res.writeHead(202); return res.end() }
         return send(200, out)
       }
@@ -302,7 +314,7 @@ function runCli() {
         if (!line) continue
         let msg: any
         try { msg = JSON.parse(line) } catch { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'); continue }
-        void Promise.resolve(Array.isArray(msg) ? Promise.all(msg.map(handle)).then((r) => r.filter(Boolean)) : handle(msg)).then((out) => {
+        void dispatchRpc(msg).then((out) => {
           if (out && (!Array.isArray(out) || out.length)) process.stdout.write(JSON.stringify(out) + '\n')
         })
       }

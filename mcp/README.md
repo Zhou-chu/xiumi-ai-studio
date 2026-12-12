@@ -23,7 +23,7 @@ API 端口不同时，用环境变量 `XIUMI_API` 指定。
 
 HTTP 模式只监听 `127.0.0.1`，拒绝非本机 Host 和外站 Origin；设置 `XIUMI_MCP_TOKEN` 后要求 `Authorization: Bearer <token>`。接口：
 
-- `POST /mcp`：标准 MCP JSON-RPC（`initialize`、`tools/list`、`tools/call`，支持批量）
+- `POST /mcp`：标准 MCP JSON-RPC（`initialize`、`tools/list`、`tools/call`，支持批量）。无响应的通知返回 HTTP 202；格式错误的请求返回 JSON-RPC 错误，不影响其他批次。
 - `GET /tools`：工具列表和参数 schema
 - `POST /call/<工具名>`：请求体直接是参数 JSON，适合只会发普通 HTTP 请求的 Agent
 
@@ -78,7 +78,7 @@ args = ["--dir", "E:/claude_code/xiumi-ai-studio", "mcp"]
 
 ## 验证状态
 
-已验证（临时数据目录和用户真实后端各跑过一遍）：stdio 握手、18 个工具列表、上传图片、新建项目（本地规则，以及 **AI 排版：真实调用 DeepSeek**）、**AI 修改建议**、读取、`apply_ops` 的 dry-run 和真实修改（插入/删除/更新）、编译 HTML（内嵌图片后渲染成手机宽度截图逐段检查）、导出 Markdown、存版本、删除闸门、推送禁用、HTTP 三个入口与本机防护。
+历史验收记录（临时数据目录和已配置后端各跑过一遍）：stdio 握手、18 个工具列表、上传图片、新建项目（本地规则，以及 **AI 排版：真实调用 DeepSeek**）、**AI 修改建议**、读取、`apply_ops` 的 dry-run 和真实修改（插入/删除/更新）、编译 HTML（内嵌图片后渲染成手机宽度截图逐段检查）、导出 Markdown、存版本、删除闸门、推送禁用、HTTP 三个入口与本机防护。
 
 真实运行中发现并修复了两处问题：内嵌图片时地址映射对不上（编译用的图片地址带裁切参数）；推送草稿箱的图片上传存在同样的映射问题。
 

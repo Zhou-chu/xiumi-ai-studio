@@ -1,5 +1,8 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { handle } from '../../mcp/server'
+import { dispatchRpc, handle } from '../../mcp/server'
 import { textToRich } from '../../src/core/richtext'
 import type { Doc } from '../../src/core/types'
 
@@ -18,7 +21,7 @@ function fakeApi(handler: (path: string, req?: RequestInit) => Response | Promis
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 describe('MCP article workflow', () => {
   it('negotiates the requested version and lists unique documented tools', async () => {
@@ -142,5 +145,96 @@ describe('MCP materials, versions and export', () => {
     expect(await tool('xiumi_ai_edit', args)).toEqual({ proposal })
     expect(fetch.mock.calls.map(([, req]) => req?.method)).toEqual(['GET', 'POST'])
     expect(await tool('xiumi_ai_edit', { ...args, accept: true })).toMatchObject({ applied: 1, rejected: [], project: { title: '建议标题', revision: 'revision-2' } })
+  })
+})
+
+describe('MCP client contracts and offline error states', () => {
+  it.each([null, false, [], { id: 7 }, { id: 7, method: 42 }, { id: 7, method: '' }, { method: 'ping', jsonrpc: '1.0' }, { method: 'ping', id: {} }])('returns Invalid Request for an envelope without a valid method: %j', async input => {
+    expect(await handle(input)).toMatchObject({ jsonrpc: '2.0', error: { code: -32600, message: expect.any(String) } })
+  })
+
+  it('preserves request order in mixed batches and emits no notification responses', async () => {
+    const notice = { method: 'notifications/initialized' }
+    expect(await dispatchRpc([])).toMatchObject({ id: null, error: { code: -32600 } })
+    expect(await dispatchRpc([notice])).toEqual([])
+    expect(await dispatchRpc([{ method: 'ping', id: 0 }, notice, { method: 'resources/list', id: 'read' }])).toEqual([
+      { jsonrpc: '2.0', id: 0, result: {} },
+      { jsonrpc: '2.0', id: 'read', result: { resources: [] } },
+    ])
+  })
+
+  it('distinguishes unsupported methods, unavailable tools, and ordinary notifications', async () => {
+    expect(await rpc('unknown')).toMatchObject({ id: 7, error: { code: -32601 } })
+    expect(await handle({ method: 'notifications/initialized' })).toBeNull()
+    expect(await tool('no_such_tool')).toMatchObject({ isError: true, content: [{ text: '未知工具 no_such_tool' }] })
+  })
+
+  it.each([
+    ['xiumi_list_projects', '/api/projects'],
+    ['xiumi_list_assets', '/api/assets'],
+    ['xiumi_list_templates', '/api/templates'],
+    ['xiumi_list_components', '/api/components'],
+  ])('lists %s through its documented read-only route', async (name, route) => {
+    const fetch = fakeApi(() => Response.json([]))
+    expect(await tool(name)).toEqual([])
+    expect(fetch.mock.calls.map(([url, req]) => [new URL(url).pathname, req?.method])).toEqual([[route, 'GET']])
+  })
+
+  it('lists actual built-in themes without requesting external services', async () => {
+    const fetch = fakeApi(() => { throw new Error('Unexpected request') })
+    expect(await tool('xiumi_list_themes')).toEqual(expect.arrayContaining([{ id: 'minimal-magazine', name: expect.any(String) }]))
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [() => Promise.reject(new Error('local app restarting')), '连不上 Xiora AI Studio'],
+    [() => Response.json({ error: '项目不存在' }, { status: 404 }), '404：项目不存在'],
+    [() => new Response('正在重启', { status: 503 }), '503：正在重启'],
+  ])('reports unavailable and HTTP errors honestly', async (response, detail) => {
+    fakeApi(response)
+    expect(await tool('xiumi_list_projects')).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(detail) }] })
+  })
+
+  it('reports absent blocks, stale revisions, and invalid operations without writing', async () => {
+    const fetch = fakeApi(() => Response.json(project))
+    expect(await tool('xiumi_get_block', { project_id: project.id, block_id: 'removed' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('没有找到模块') }] })
+    expect(await tool('xiumi_apply_ops', { project_id: project.id, revision: 'older', ops: [{ op: 'setMeta', title: '新标题' }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('revision 不一致') }] })
+    expect(await tool('xiumi_apply_ops', { project_id: project.id, ops: [{ op: 'move', id: 'removed', to: 0 }] })).toMatchObject({ applied: 0, rejected: [{ index: 0 }], preview: { title: project.title } })
+    expect(fetch.mock.calls.map(([, req]) => req?.method)).toEqual(['GET', 'GET', 'GET'])
+  })
+
+  it('uploads a local synthetic image and writes a standalone HTML file only on request', async () => {
+    const path = await mkdtemp(join(tmpdir(), 'xiora-mcp-'))
+    try {
+      const imagePath = join(path, '照片.png'), htmlPath = join(path, '稿件.html')
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0WQAAAAASUVORK5CYII=', 'base64')
+      await writeFile(imagePath, png)
+      const fetch = fakeApi(async (route, req) => {
+        if (route === '/api/assets') {
+          const body = req?.body as FormData
+          const file = body.get('files') as File
+          expect(file.name).toBe('照片.png')
+          expect(Buffer.from(await file.arrayBuffer())).toEqual(png)
+          return Response.json([{ id: 'synthetic' }])
+        }
+        return Response.json(project)
+      })
+      expect(await tool('xiumi_upload_asset', { file_path: imagePath })).toEqual([{ id: 'synthetic' }])
+      expect(await tool('xiumi_upload_asset', { file_path: htmlPath })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('只支持') }] })
+      expect(await tool('xiumi_compile', { project_id: project.id, save_to: htmlPath, include_html: false })).toMatchObject({ savedTo: htmlPath })
+      expect(await readFile(htmlPath, 'utf8')).toContain('会议记录')
+      expect(fetch.mock.calls.map(([, req]) => req?.method)).toEqual(['POST', 'GET'])
+    } finally { await rm(path, { recursive: true, force: true }) }
+  })
+
+  it('does not delete without explicit confirmation or publish when disabled', async () => {
+    vi.stubEnv('XIUMI_MCP_ALLOW_PUBLISH', '0')
+    vi.resetModules()
+    const { handle: isolatedHandle } = await import('../../mcp/server')
+    const ask = async (name: string) => (await isolatedHandle({ id: 7, method: 'tools/call', params: { name, arguments: { project_id: project.id } } })).result
+    const fetch = fakeApi(() => { throw new Error('No request permitted') })
+    expect(await ask('xiumi_delete_project')).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('需要明确确认') }] })
+    expect(await ask('xiumi_wechat_push_draft')).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('已被禁用') }] })
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
