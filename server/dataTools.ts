@@ -8,7 +8,7 @@ import type { Writable } from 'node:stream'
 import { Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 import { APP_ID, DATA, DATA_ENV } from './paths'
 import { readJson, writeJson, mutateJson } from './store'
-import { restoreProjectFile } from './projectStore'
+import { isProjectFile, restoreProjectFile } from './projectStore'
 
 export const CATEGORIES = {
   projects: { label: '项目', re: /^projects\/[\w-]{1,64}\.json$/ },
@@ -67,10 +67,10 @@ export interface MergePlan {
   files: { rel: string; category: Category }[]
 }
 
-async function validJson(file: string) {
+async function validJson(file: string, category: Category) {
   try {
-    JSON.parse(await readFile(file, 'utf8'))
-    return true
+    const value: unknown = JSON.parse(await readFile(file, 'utf8'))
+    return category !== 'projects' || isProjectFile(value, file)
   } catch {
     return false
   }
@@ -84,7 +84,7 @@ export async function planMerge(source: string, envSource: string | null, target
   for (const rel of await walk(source)) {
     if (rel === ASSET_INDEX || rel === SETTINGS || rel === MANIFEST) continue
     const category = categoryOf(rel)
-    if (!category || (rel.endsWith('.json') && !(await validJson(join(source, rel))))) {
+    if (!category || (rel.endsWith('.json') && !(await validJson(join(source, rel), category)))) {
       ignored++
       continue
     }

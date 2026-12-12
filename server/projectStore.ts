@@ -16,11 +16,14 @@ export function withProjectFile<T>(file: string, action: () => Promise<T>): Prom
   void settled.then(() => { if (pending.get(key) === settled) pending.delete(key) })
   return result
 }
-function assertProject(value: unknown, file: string): asserts value is Project {
+export function isProjectFile(value: unknown, file: string): value is Project {
   const id = value && typeof value === 'object' && !Array.isArray(value) ? (value as Project).id : undefined
   const expected = basename(file, '.json')
-  if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) ||
-      (process.platform === 'win32' ? id.toLowerCase() !== expected.toLowerCase() : id !== expected)) {
+  return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) &&
+    (process.platform === 'win32' ? id.toLowerCase() === expected.toLowerCase() : id === expected)
+}
+function assertProject(value: unknown, file: string): asserts value is Project {
+  if (!isProjectFile(value, file)) {
     throw Object.assign(new Error('项目文件形状或 id 无效，未覆盖原文件。'), { status: 409 })
   }
 }
