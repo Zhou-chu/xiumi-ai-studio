@@ -30,10 +30,20 @@ test('模板体检列出缺的模块和示例文字；清掉、保留的选择�
     html('正文段落', '<p style="font-size: 15px; text-indent: 2em">旧正文第一段，去年的开幕式在体育场举行，三千名同学参加了入场式，场面热烈。</p>'),
     html('结尾署名', '<section style="border-top: 1px solid #cccccc"><p>文字｜张三</p><p>电机系学生会</p><p>慕尼黑</p></section>'),
   ])
+  // 未输入文章时，不能把占位标题当成真实文案打分。
+  const chip = page.getByTestId('template-chip').filter({ hasText: name })
+  await page.getByTestId('open-import').click()
+  await expect(chip.getByTestId('fit-badge')).toHaveCount(0)
+  await chip.getByTestId('check-template').click()
+  await expect(page.getByTestId('template-check')).toContainText('先在文本框里粘贴文案')
+  await expect(page.getByTestId('fit-verdict')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('template-check')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('import-text')).toHaveCount(0)
   await openWizard(page)
 
   // 选模板前：模板旁边显示适合度
-  const chip = page.getByTestId('template-chip').filter({ hasText: name })
   await expect(chip.getByTestId('fit-badge')).toHaveText('满足 4/6')
 
   // 体检：缺引言、单图；套用后会留下的示例文字，默认清掉原推文的内容、保留机构名

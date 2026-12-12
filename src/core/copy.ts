@@ -27,6 +27,7 @@ const stripBold = (s: string) => s.replace(/^\*\*(.+)\*\*$/, '$1').trim()
 /** 解析文案。没有用 # 标出标题级别时退回规则识别（短行当作一级标题） */
 export function parseCopy(input: string): Copy {
   const text = input.replace(/\r\n?/g, '\n').trim()
+  if (!text) return { title: '', subtitle: '', items: [], credits: [] }
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
   const marked = lines.some((l) => /^#{2,4}\s/.test(l) || LABELED_RE.test(l))
   if (!marked) return fromOutline(text)
