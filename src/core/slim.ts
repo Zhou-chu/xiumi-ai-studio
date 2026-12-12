@@ -46,7 +46,12 @@ export function shortColor(v: string): string {
 const outsideUrls = (v: string, fn: (s: string) => string) => v.split(/(url\([^)]*\))/i).map((s, i) => (i % 2 ? s : fn(s))).join('')
 
 function slimValue(v: string): string {
-  return outsideUrls(v.trim(), (s) => shortColor(s.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ',').replace(/(^|[\s(,])0px\b/g, '$10')))
+  // A unitless zero is a number in CSS math, not a zero length.
+  const hasMath = /\b(?:calc|min|max|clamp)\(/i.test(v)
+  return outsideUrls(v.trim(), (s) => {
+    const compact = s.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ',')
+    return shortColor(hasMath ? compact : compact.replace(/(^|[\s(,])0px\b/g, (_match, prefix: string) => prefix + '0'))
+  })
 }
 
 /** 行内样式：同一属性写了几次只留生效的那次（带 !important 的优先），写成紧凑形式 */

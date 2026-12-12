@@ -38,6 +38,10 @@ function points(d: string): number[][] {
 const wave = (n: number, step = 1.2) => 'M0 15' + Array.from({ length: n }, (_, i) => `L${((i + 1) * step).toFixed(1)} ${(15 + 8 * Math.sin((i + 1) / 4)).toFixed(2)}`).join('')
 
 describe('压缩行内样式', () => {
+  it('保留 CSS 数学表达式中有类型的零长度', () => {
+    expect(slimStyle('width: calc(100% - 0px); padding: max(0px, 1%); margin: 0px'))
+      .toBe('width:calc(100% - 0px);padding:max(0px,1%);margin:0')
+  })
   it('分号在括号里不拆（背景图的 data URL）', () => {
     expect(splitDecls('color: red; background-image: url("data:image/svg+xml;utf8,<svg/>"); margin: 0')).toEqual(['color: red', 'background-image: url("data:image/svg+xml;utf8,<svg/>")', 'margin: 0'])
   })
