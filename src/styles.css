@@ -118,6 +118,8 @@ div.grow { padding: 5px 10px; }
 .canvas-scroll { overflow: auto; padding: 28px 0 80px; display: flex; justify-content: center; align-items: flex-start; }
 .canvas-scroll.loading { color: var(--faint); }
 .phone { width: 414px; background: #fff; border-radius: 18px; box-shadow: 0 8px 30px rgba(15,20,40,.08); padding: 22px 16px 36px; flex: none; }
+/* Composite the paper separately so changing the editor backdrop cannot tint fractional paper pixels. */
+.canvas-scroll > .phone { transform: translateZ(0); }
 .phone-head { margin-bottom: 20px; }
 .wx-title { font-size: 21px; font-weight: 700; line-height: 1.4; color: #222; }
 .wx-meta { font-size: 14px; color: #576b95; margin-top: 8px; }
