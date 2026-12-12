@@ -232,7 +232,7 @@ await check('公众号草稿箱：未确认被拒绝，未配置时给出中文�
   const no = await api(a.url, '/api/wechat/draft', { method: 'POST', json: { title: 't', html: '<p>x</p>', cover: `/media/${assetFile}` } })
   assert(no.status === 400 && String(no.data.error).includes('确认'), JSON.stringify(no.data))
   const yes = await api(a.url, '/api/wechat/draft', { method: 'POST', json: { title: 't', author: '', digest: '', html: '<p>x</p>', cover: `/media/${assetFile}`, confirm: true } })
-  assert(yes.status >= 400 && String(yes.data.error).includes('未配置公众号接口'), JSON.stringify(yes.data))
+  assert(yes.status === 503 && String(yes.data.error).includes('配置 WECHAT_APPID / WECHAT_APPSECRET'), JSON.stringify(yes.data))
   return `${no.status} / ${yes.status}`
 })
 let backupZip: Buffer = Buffer.alloc(0)
