@@ -482,7 +482,7 @@ ${JSON.stringify(b.layouts ?? {})}`
     const { context, instruction } = req.body
     const selectedId = resolveEditSelection(context, req.body.selectedId, req.body.selectedIds)
     const user = editPrompt(context, instruction, selectedId)
-    const result = scopeEditResult(await chatJson(EDIT_SYSTEM, user, { defaultMaxTokens: 6000, profileId: pid(req) }), selectedId)
+    const result = scopeEditResult(await chatJson(EDIT_SYSTEM, user, { defaultMaxTokens: 6000, profileId: pid(req) }), selectedId, context)
     res.json({ ...result, selectionPolicy: 'strict', ignoredOps: 0 })
   }))
 

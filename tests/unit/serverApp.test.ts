@@ -198,9 +198,9 @@ describe('application HTTP routes with isolated dependencies', () => {
     expect((await json('/api/ai/edit','POST',{selectedId:''})).status).toBe(400)
     const edited=await json('/api/ai/edit','POST',{context:{focus:{id:'b'}},instruction:'edit'})
     expect(edited.body).toEqual({...payload,selectionPolicy:'strict',ignoredOps:0})
-    expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,'b')
+    expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,'b',expect.anything())
     await json('/api/ai/edit','POST',{instruction:'all'})
-    expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,undefined)
+    expect(boundary.scopeEditResult).toHaveBeenLastCalledWith(payload,undefined,undefined)
   })
 
   it('fetches article/reference content and surfaces upstream failure', async () => {

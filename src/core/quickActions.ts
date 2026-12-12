@@ -106,7 +106,9 @@ export function aiContext(doc: Doc, focusId?: string | string[] | null) {
     const selected = ids.map(id => findBlock(doc.blocks, id))
     if (!ids.length || selected.some(found => !found)) throw new Error('选中的模块已不存在，请重新选择')
     const focus = Array.isArray(focusId) ? { ids } : { id: selected[0]!.block.id, type: selected[0]!.block.type }
-    return { title: doc.title, themeId: doc.themeId, focus, blocks: selected.map(found => block(found!.block, found!.index)) }
+    // The same child can be explicitly selected together with its box; send it only once.
+    const roots = selected.filter(found => !found!.parent || !ids.includes(found!.parent.id))
+    return { title: doc.title, themeId: doc.themeId, focus, blocks: roots.map(found => block(found!.block, found!.index)) }
   }
   return { title: doc.title, themeId: doc.themeId, blocks: doc.blocks.map((item, index) => block(item, index)) }
 }
