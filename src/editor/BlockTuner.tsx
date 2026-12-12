@@ -56,7 +56,13 @@ export function BlockTuner(props: {
           const p = t?.placement !== undefined ? placements[t.placement] : undefined
           const n = p?.photos.length ?? 0
           const layouts = p && n > 1 ? layoutsFor(kit, n, { ratios: props.ratios }) : []
-          const layoutNow = p && n > 1 ? (p.layout ?? (role && layouts.includes(role) ? role : layouts[0])) : undefined
+          // The assembler keeps an explicit layout while its template exists, even
+          // if it needs to place overflow photos as singles. Otherwise it auto-selects.
+          const requestedLayout = p?.layout
+          const layoutNow = requestedLayout === 'singles' || (requestedLayout && kit[requestedLayout])
+            ? requestedLayout
+            : layouts[0] ?? 'singles'
+          const overflowLayout = layoutNow !== 'singles' && !layouts.includes(layoutNow) ? layoutNow : undefined
           const roleLocked = !!role && locks.has(`role:${role}`)
           const nextRole = list.length > 1 && cur ? list[(list.indexOf(cur) + 1) % list.length] : undefined
           return (
@@ -79,8 +85,9 @@ export function BlockTuner(props: {
                 {p && n > 1 && (
                   <label className="field">
                     <span>这 {n} 张照片的版式</span>
-                    <select value={layoutNow ?? 'singles'} disabled={locked || !!busy} onChange={(e) => props.onLayout(t!.placement!, e.target.value as RoleId | 'singles')} data-testid="tune-layout">
+                    <select value={layoutNow} disabled={locked || !!busy} onChange={(e) => props.onLayout(t!.placement!, e.target.value as RoleId | 'singles')} data-testid="tune-layout">
                       {layouts.map((r) => <option key={r} value={r}>{roleDef(r).name}</option>)}
+                      {overflowLayout && <option value={overflowLayout}>{roleDef(overflowLayout).name}（不适配整组，超出部分逐张排列）</option>}
                       <option value="singles">逐张单图</option>
                     </select>
                   </label>
