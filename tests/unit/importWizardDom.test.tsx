@@ -207,3 +207,25 @@ it.each(['drop', 'picker'] as const)('keeps manual edits typed while a %s docume
  await act(async () => resolve({ text: '从 Word 导入的纪要', assets: [] } as Awaited<ReturnType<typeof api.importFile>>))
  expect(field.value).toBe(edited + '\n\n从 Word 导入的纪要')
 })
+
+it.each([
+ ['picker', ''],
+ ['drop', '  \n '],
+] as const)('keeps an existing draft when %s imports a document with photos but no text', async (source, importedText) => {
+ const doc = new File(['synthetic image-only document'], '活动照片.docx')
+ vi.mocked(api.importFile).mockResolvedValue({ text: importedText, assets: [asset] } as Awaited<ReturnType<typeof api.importFile>>)
+ await render({ initialText: text })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ if (source === 'drop') {
+  await act(async () => { fileDrag(field, 'drop', [doc]) })
+ } else {
+  const picker = host.querySelector<HTMLInputElement>('[data-testid="import-file"]')!
+  Object.defineProperty(picker, 'files', { value: [doc], configurable: true })
+  await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+ }
+ await flush()
+ expect(api.importFile).toHaveBeenCalledExactlyOnceWith(doc)
+ expect(field.value).toBe(text)
+ expect(host.textContent).toContain('图片 1 张')
+ expect(host.querySelector('[data-testid="generate"]')?.hasAttribute('disabled')).toBe(false)
+})

@@ -160,10 +160,12 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     setIntake(null)
   }
   const applyFileText = (imported: string, original: string) => {
+    // A document can supply photos without supplying any draft text.
+    if (!imported.trim()) return
     // Document parsing can finish after the user has continued typing.
     setText((current) => {
       if (current === original || !current) return imported
-      return imported ? current + '\n\n' + imported : current
+      return current + '\n\n' + imported
     })
   }
   /** 拖进来的文件：文稿读出文字（Word 里的图片一起加入），照片加入照片列表 */
