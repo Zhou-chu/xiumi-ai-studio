@@ -61,7 +61,12 @@ test('kit modules: text box adapts to inserted modules, photos fill slots, layou
 
   // 选中双图后点击素材，依次填入空位
   await page.getByTestId('tab-assets').click()
-  for (const f of files) await page.locator(`.asset img[src*="${f}"]`).click()
+  for (const f of files) {
+    const thumbnail = page.locator(`.asset img[src*="${f}"]`)
+    // Do not queue every library thumbnail ahead of the editor's full-size images.
+    await expect(thumbnail).toHaveAttribute('loading', 'lazy')
+    await thumbnail.click()
+  }
   await expect(grid.locator('img[data-slot]')).toHaveCount(0)
   await expect(grid.locator('img')).toHaveCount(2)
 
