@@ -14,7 +14,7 @@ vi.mock('../../src/editor/Copywriter',()=>({Copywriter:({onImport,onClose}:any)=
 vi.mock('../../src/editor/PlanIssues',()=>({PlanIssues:({onFlatten,onAiFlatten,onClearAnchor,onContinue,onCancel,setCrowd,setSinglesFor}:any)=><div data-testid="plan-issues"><button data-testid="flatten" onClick={onFlatten}>flatten</button><button data-testid="ai-flatten" onClick={onAiFlatten}>ai flatten</button><button data-testid="clear-anchor" onClick={()=>onClearAnchor('one')}>clear</button><button data-testid="crowd-singles" onClick={()=>setCrowd({one:{mode:'singles'}})}>singles</button><button data-testid="crowd-group" onClick={()=>setCrowd({one:{mode:'group',layout:'img2lr'}})}>group</button><button data-testid="crowd-ai" onClick={()=>setCrowd({one:{mode:'ai',request:'pair'}})}>ai</button><button data-testid="singles" onClick={()=>setSinglesFor(new Set(['group']))}>singles</button><button data-testid="plan-continue" onClick={()=>onContinue({skipEnrich:true})}>continue</button><button data-testid="plan-cancel" onClick={onCancel}>cancel</button></div>}))
 const initial=useStore.getState(),close=vi.fn();let host:HTMLDivElement,root:Root
 const text='# Fixture title\n## First section\nBody text. A complete paragraph.'
-const asset={id:'one',file:'one.jpg',name:'One',width:800,height:600}
+const asset={id:'one',file:'one.jpg',name:'One',width:800,height:600,size:32,createdAt:1}
 async function flush(){await act(async()=>{await new Promise(r=>setTimeout(r,0))})}
 async function render(props:any={}){await act(async()=>root.render(<ImportWizard onClose={close} {...props}/>));await flush()}
 async function click(selector:string){const el=host.querySelector<HTMLElement>(selector)!;expect(el).toBeTruthy();await act(async()=>el.click());await flush()}
@@ -97,4 +97,73 @@ it('malformed design object falls back safely and empty file input is a no-op',a
 it('late prerequisite save after unmount starts no variant write, and string rejection stays visible',async()=>{
  await render({initialText:text});await click('[data-testid="generate"]');vi.mocked(api.saveProject).mockRejectedValueOnce('storage unavailable');await click('[data-testid^="choose-"]');expect(host.querySelector('[role="alert"]')?.textContent).toContain('storage unavailable');vi.mocked(api.saveProject).mockClear()
  let finish!:(value:boolean)=>void;vi.mocked(saveBeforeLeave).mockReturnValue(new Promise(r=>{finish=r}));await click('[data-testid^="choose-"]');await act(async()=>root.render(null));await act(async()=>finish(true));expect(api.saveProject).not.toHaveBeenCalled()
+})
+
+function fileDrag(target: HTMLElement, type: string, files: File[], types = ['Files']) {
+ const event = new Event(type, { bubbles: true, cancelable: true })
+ Object.defineProperty(event, 'dataTransfer', { value: { files, types } })
+ target.dispatchEvent(event)
+ return event
+}
+
+it('preserves draft text and imports dropped photos even if the Word document fails', async () => {
+ const doc = new File(['broken fixture'], '活动纪要.docx')
+ const photo = new File(['fixture'], '活动照.png', { type: 'image/png' })
+ vi.mocked(api.importFile).mockRejectedValue(new Error('Word 文稿无法读取'))
+ vi.mocked(api.uploadAssets).mockResolvedValue([asset])
+ await render({ initialText: text })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ await act(async () => { fileDrag(field, 'dragover', [doc, photo]) })
+ expect(field.classList.contains('dragging')).toBe(true)
+ await act(async () => { fileDrag(field, 'drop', [doc, photo]) })
+ await flush()
+ expect(field.classList.contains('dragging')).toBe(false)
+ expect(field.value).toBe(text)
+ expect(api.importFile).toHaveBeenCalledExactlyOnceWith(doc)
+ expect(api.uploadAssets).toHaveBeenCalledExactlyOnceWith([photo])
+ expect(host.textContent).toContain('图片 1 张')
+ expect(useStore.getState().toast?.text).toContain('Word 文稿无法读取')
+})
+
+it('does not refresh the asset library for an unsupported-only drop', async () => {
+ await render({ initialText: text })
+ const changed = vi.fn()
+ window.addEventListener('assets-changed', changed)
+ try {
+  const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+  await act(async () => { fileDrag(field, 'dragover', [], ['text/plain']) })
+  expect(field.classList.contains('dragging')).toBe(false)
+  await act(async () => { fileDrag(field, 'dragover', []) })
+  await act(async () => { fileDrag(field, 'dragleave', []) })
+  expect(field.classList.contains('dragging')).toBe(false)
+  await act(async () => { fileDrag(field, 'drop', []) })
+  await act(async () => { fileDrag(field, 'drop', [new File(['fixture'], '活动清单.csv')]) })
+  await flush()
+  expect(field.value).toBe(text)
+  expect(api.importFile).not.toHaveBeenCalled()
+  expect(api.uploadAssets).not.toHaveBeenCalled()
+  expect(changed).not.toHaveBeenCalled()
+  expect(useStore.getState().toast?.text).toContain('活动清单.csv')
+ } finally { window.removeEventListener('assets-changed', changed) }
+})
+
+it('keeps the first document and its embedded images when the separate photo upload fails', async () => {
+ const first = new File(['fixture'], '活动纪要.md')
+ const second = new File(['fixture'], '备用.txt')
+ const photo = new File(['fixture'], '活动照.png', { type: 'image/png' })
+ const changed = vi.fn()
+ window.addEventListener('assets-changed', changed)
+ try {
+  vi.mocked(api.importFile).mockResolvedValue({ text: '# 导入的纪要', assets: [asset] } as Awaited<ReturnType<typeof api.importFile>>)
+  vi.mocked(api.uploadAssets).mockRejectedValue(new Error('照片上传失败'))
+  await render({ initialText: text })
+  const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+  await act(async () => { fileDrag(field, 'drop', [first, second, photo]) })
+  await flush()
+  expect(api.importFile).toHaveBeenCalledExactlyOnceWith(first)
+  expect(field.value).toBe('# 导入的纪要')
+  expect(host.textContent).toContain('图片 1 张')
+  expect(changed).toHaveBeenCalledOnce()
+  expect(useStore.getState().toast?.text).toContain('照片上传失败')
+ } finally { window.removeEventListener('assets-changed', changed) }
 })

@@ -156,21 +156,36 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     if (!files.length) return
     e.preventDefault()
     const { docs, images: pics, other } = sortFiles(files)
-    if (other.length) notify(`不支持的文件：${other.map((f) => f.name).join('、')}（可以拖入 Word、Markdown、TXT 和图片）`, 'error')
-    if (docs.length > 1) notify('一次只能导入一篇文稿，已使用第一个', 'error')
+    const problems: string[] = []
+    if (other.length) problems.push(`不支持的文件：${other.map((f) => f.name).join('、')}（可以拖入 Word、Markdown、TXT 和图片）`)
+    if (docs.length > 1) problems.push('一次只能导入一篇文稿，已使用第一个')
+    if (!docs.length && !pics.length) {
+      notify(problems.join('；'), 'error')
+      return
+    }
     run(async () => {
+      let assetCount = 0
       if (docs[0]) {
-        const r = await api.importFile(docs[0])
-        setText(r.text)
-        if (r.assets.length) setImages((x) => [...x, ...r.assets])
+        try {
+          const r = await api.importFile(docs[0])
+          setText(r.text)
+          if (r.assets.length) setImages((x) => [...x, ...r.assets])
+          assetCount += r.assets.length
+        } catch (error) {
+          problems.push(`文稿「${docs[0].name}」未导入：${error instanceof Error ? error.message : String(error)}`)
+        }
       }
       if (pics.length) {
-        const dt = new DataTransfer()
-        pics.forEach((f) => dt.items.add(f))
-        const r = await api.uploadAssets(dt.files)
-        setImages((x) => [...x, ...r])
+        try {
+          const r = await api.uploadAssets(pics)
+          if (r.length) setImages((x) => [...x, ...r])
+          assetCount += r.length
+        } catch (error) {
+          problems.push(`图片未上传：${error instanceof Error ? error.message : String(error)}`)
+        }
       }
-      window.dispatchEvent(new Event('assets-changed'))
+      if (assetCount) window.dispatchEvent(new Event('assets-changed'))
+      if (problems.length) notify(problems.join('；'), 'error')
     }, docs.length ? '导入文稿…' : '上传图片…')
   }
 
