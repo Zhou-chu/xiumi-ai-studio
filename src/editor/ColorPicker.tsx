@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { toHex } from '../core/color'
 
 export interface Swatch {
@@ -40,6 +40,7 @@ interface Props {
  */
 export function ColorPicker({ value, groups = [], onPick, alignRight = false, testId = 'color-picker' }: Props) {
   const [open, setOpen] = useState(false)
+  const paletteId = useId()
   const box = useRef<HTMLSpanElement>(null)
   const custom = useRef<HTMLInputElement>(null)
   const current = value ? toHex(value) : undefined
@@ -92,7 +93,7 @@ export function ColorPicker({ value, groups = [], onPick, alignRight = false, te
         className="color-btn"
         title="文字颜色"
         aria-label="文字颜色"
-        aria-haspopup="true"
+        aria-controls={open ? paletteId : undefined}
         aria-expanded={open}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen(!open)}
@@ -102,7 +103,7 @@ export function ColorPicker({ value, groups = [], onPick, alignRight = false, te
         <span className="caret">▾</span>
       </button>
       {open && (
-        <div className={`color-pop ${alignRight ? 'right' : ''}`} aria-label="选择文字颜色" data-testid={`${testId}-pop`}>
+        <div className={`color-pop ${alignRight ? 'right' : ''}`} id={paletteId} role="group" aria-label="选择文字颜色" data-testid={`${testId}-pop`}>
           {[...groups, { label: '常用色', colors: COMMON_COLORS }]
             .filter((g) => g.colors.length)
             .map((g) => (

@@ -49,7 +49,7 @@ function slimValue(v: string): string {
   // A unitless zero is a number in CSS math, not a zero length.
   const hasMath = /\b(?:calc|min|max|clamp)\(/i.test(v)
   return outsideUrls(v.trim(), (s) => {
-    const compact = s.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ',')
+    const compact = s.replace(/\s+/g, ' ').replace(/ ?, ?/g, ',')
     return shortColor(hasMath ? compact : compact.replace(/(^|[\s(,])0px\b/g, (_match, prefix: string) => prefix + '0'))
   })
 }
@@ -64,9 +64,10 @@ export function slimStyle(style: string): string {
     const value = slimValue(d.slice(i + 1))
     if (!value) continue
     const prev = map.get(prop)
-    if (prev && /!important$/i.test(prev) && !/!important$/i.test(value)) continue
+    const important = value.toLowerCase().endsWith('!important')
+    if (prev?.endsWith('!important') && !important) continue
     map.delete(prop)
-    map.set(prop, value.replace(/\s*!important$/i, '!important'))
+    map.set(prop, important ? value.slice(0, -10).trimEnd() + '!important' : value)
   }
   return [...map].map(([p, v]) => `${p}:${v}`).join(';')
 }
@@ -107,7 +108,7 @@ export function simplify(points: number[][], tol: number): number[][] {
  */
 export function slimPath(d: string, tol = 0.02): string | null {
   if (/[^MLHVCSQTZ\d\s,.eE+-]/.test(d)) return null
-  const tokens = d.match(/[MLHVCSQTZ]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)
+  const tokens = d.match(/[MLHVCSQTZ]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?/g)
   if (!tokens || tokens[0] !== 'M') return null
   const segs: { cmd: string; args: number[] }[] = []
   let cmd = ''

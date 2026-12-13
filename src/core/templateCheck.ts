@@ -10,7 +10,9 @@ const CJK = /[一-鿿]/
 /** 关注引导、结束语这类通用文字不算示例 */
 const GENERIC = /关注|扫码|二维码|长按|感谢|阅读|END|在看|点赞|分享|点击|蓝字|星标|转发/i
 /** 中英混排的栏目名（“FIELD NOTES · 实践手记”） */
-const COLUMN = /[A-Za-z]{3,}.*[·|｜/]|[·|｜/].*[A-Za-z]{3,}/
+const isColumn = (text: string) => text.split(/[\r\n\u2028\u2029]/).some((line) =>
+  /[·|｜/]/.test(line) && /[A-Za-z]{3}/.test(line),
+)
 
 export interface Sample {
   text: string
@@ -72,7 +74,7 @@ const ORG = /(学生会|团委|团支部|协会|社团|学院|书院|中心|委�
 function classify(text: string, role: RoleId): Pick<Sample, 'keep' | 'why'> {
   const plain = !/[，。！？、；：:]/.test(text)
   if (PLACEHOLDER.test(text)) return { keep: false, why: '像是占位文字' }
-  if (COLUMN.test(text) && cjkCount(text) <= 6) return { keep: true, why: '像是版块的栏目名，默认保留' }
+  if (isColumn(text) && cjkCount(text) <= 6) return { keep: true, why: '像是版块的栏目名，默认保留' }
   if (plain && CREDIT_LABEL.test(text)) return { keep: true, why: '署名栏的标签，默认保留' }
   if (plain && text.length <= 12 && ORG.test(text)) return { keep: true, why: '像是机构名，默认保留' }
   return { keep: false, why: `原推文「${roleDef(role).name}」里的文字` }

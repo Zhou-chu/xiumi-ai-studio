@@ -89,10 +89,20 @@ export function restoreTextRange(root: HTMLElement, start: number, length: numbe
  * space; decline runs whose visual collapse would otherwise be changed. */
 export function preserveAdjacentText(range: Range, html: string): { range: Range; html: string } | null {
   const replacement = range.cloneRange()
-  const before = range.startContainer.nodeType === Node.TEXT_NODE
-    ? range.startContainer.textContent!.slice(0, range.startOffset).match(/[ \t]+$/)?.[0] ?? '' : ''
-  const after = range.endContainer.nodeType === Node.TEXT_NODE
-    ? range.endContainer.textContent!.slice(range.endOffset).match(/^[ \t]+/)?.[0] ?? '' : ''
+  const adjacent = (node: Node, edge: number, direction: -1 | 1) => {
+    if (node.nodeType !== Node.TEXT_NODE) return ''
+    const value = node.textContent!
+    let cursor = edge
+    const isSpace = (ch: string | undefined) => ch === ' ' || ch === '\t'
+    if (direction === -1) {
+      while (isSpace(value[cursor - 1])) cursor--
+      return value.slice(cursor, edge)
+    }
+    while (isSpace(value[cursor])) cursor++
+    return value.slice(edge, cursor)
+  }
+  const before = adjacent(range.startContainer, range.startOffset, -1)
+  const after = adjacent(range.endContainer, range.endOffset, 1)
   const doc = range.startContainer.ownerDocument!
   // Expanding an edit inside an inline wrapper may cause Chromium to replace
   // the entire wrapper and drop styling belonging to text outside the range.

@@ -164,3 +164,13 @@ describe('把文章交给我', () => {
     expect(r.other.map((x) => x.name)).toEqual(['x.pdf'])
   })
 })
+
+it('preserves URL spacing while compacting comma lists and prioritizing uppercase !IMPORTANT', () => {
+  expect(slimStyle('background-image: url("a b.png") , url("c d.png"); color: #FFF \t !IMPORTANT; color: #000'))
+    .toBe('background-image:url("a b.png"),url("c d.png");color:#fff!important')
+  expect(slimStyle('margin: 2px!important; margin: 3px !Important')).toBe('margin:3px!important')
+})
+
+it('keeps SVG adjacent decimals, signed exponents and trailing decimal points legible', () => {
+  expect(slimPath('M.25.5 L1e-1 2. Z')).toBe('M.25.5.1 2Z')
+})
