@@ -29,8 +29,8 @@ test('all 120 production JS/TS and production PowerShell remain SOURCE', () => {
  const coverage = JSON.parse(readFileSync(resolve(root, 'docs/qa/expanded-source-coverage.json'), 'utf8'))
  assert.equal(coverage.files.length, 120)
  for (const {path} of coverage.files) { assert(isSource(path), path); assert(!isTest(path), path) }
- for (const path of ['deploy/desktop.ps1','deploy/install-desktop.ps1','start.bat']) { assert(isSource(path), path); assert(!isTest(path), path) }
+ for (const path of ['deploy/desktop.ps1','deploy/install-desktop.ps1','start.bat','vercel.json']) { assert(isSource(path), path); assert(!isTest(path), path) }
 })
 test('mock and harness reports are classified TEST without dropping their files', () => {
- for (const path of ['tests/deployment/Deployment.Tests.ps1','tests/unit/libraryToolbarHarness.tsx','deploy/test-desktop.ps1']) { assert(isTest(path), path); assert(!isSource(path), path) }
+ for (const path of ['tests/deployment/Deployment.Tests.ps1','tests/unit/libraryToolbarHarness.tsx','tests/preview/playwright.config.ts','deploy/test-desktop.ps1']) { assert(isTest(path), path); assert(!isSource(path), path) }
 })

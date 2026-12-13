@@ -49,6 +49,9 @@ jobs:
       - name: Browser smoke on built desktop app
         if: matrix.node == '24'
         run: pnpm e2e --config=tests/release-smoke/playwright.config.ts --update-snapshots=none
+      - name: Browser smoke on isolated Vercel preview
+        if: matrix.node == '24'
+        run: pnpm e2e --config=tests/preview/playwright.config.ts
       # Keep both coverage checks required, but collect their results even if the browser suite fails.
       - name: Full application coverage
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

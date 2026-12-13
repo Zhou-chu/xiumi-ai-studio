@@ -11,5 +11,5 @@ Verify locally after dependency installation:
 ```sh
 pnpm exec vitest run tests/unit/staticPreview.test.ts
 pnpm exec playwright install chromium
-pnpm exec playwright test --config playwright.preview.config.ts
+pnpm exec playwright test --config tests/preview/playwright.config.ts
 ```
