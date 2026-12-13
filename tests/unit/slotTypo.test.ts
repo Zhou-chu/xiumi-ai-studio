@@ -77,3 +77,13 @@ describe('文字样式', () => {
     expect(setSlotTypo(html, 't0', { size: 30 }, parse)).toBe(html)
   })
 })
+
+it('reads valid fractional CSS lengths and bare fractional line height from imported copy', () => {
+  const html = '<p style="font-size:18px;line-height:.95;letter-spacing:-.5px;margin:0 .5px">节目介绍</p>'
+  expect(slotTypos(html, parse).t0).toMatchObject({ size: 18, lineHeight: 0.95, letterSpacing: -0.5, paraSpacing: 0, sideMargin: 0.5 })
+})
+
+it('does not interpret nonzero unitless or relative CSS lengths as pixels', () => {
+  const html = '<p style="font-size:2rem;line-height:1.2em;letter-spacing:.5;margin:0 1em">节目介绍</p>'
+  expect(slotTypos(html, parse).t0).toMatchObject({ size: null, lineHeight: null, letterSpacing: null, sideMargin: null })
+})

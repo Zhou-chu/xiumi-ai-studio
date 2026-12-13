@@ -109,7 +109,7 @@ export function ColorPicker({ value, groups = [], onPick, alignRight = false, te
             .map((g) => (
               <div key={g.label} className="color-group">
                 <small>{g.label}</small>
-                <div className="swatches">{g.colors.map(swatch)}</div>
+                <div className="swatches">{g.colors.map((color, index) => swatch(color, index))}</div>
               </div>
             ))}
           <div className="color-foot">

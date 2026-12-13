@@ -695,7 +695,11 @@ export const TYPO_LIMITS = {
   sideMargin: [0, 100],
 } as const
 
-const pxOf = (v: string): number | null => (/^-?\d+(\.\d+)?(px)?$/.test(v) && (v.endsWith('px') || parseFloat(v) === 0) ? parseFloat(v) : null)
+const pxOf = (v: string): number | null => {
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/.test(v)) return null
+  const value = Number.parseFloat(v)
+  return Number.isFinite(value) && (v.endsWith('px') || value === 0) ? value : null
+}
 const r2 = (n: number) => Math.round(n * 100) / 100
 const elOf = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement)
 
@@ -737,7 +741,10 @@ function readTypo(node: Node, root: Element): SlotTypo {
   const lh = inherited(start, root, (el) => {
     const v = declOf(el, 'line-height')
     if (!v || v === 'normal') return undefined
-    if (/^\d+(\.\d+)?$/.test(v)) return parseFloat(v)
+    if (/^\+?(?:\d+(?:\.\d+)?|\.\d+)$/.test(v)) {
+      const multiplier = Number.parseFloat(v)
+      return Number.isFinite(multiplier) ? multiplier : undefined
+    }
     const p = pxOf(v)
     return p === null ? undefined : p / (size ?? 16)
   })
