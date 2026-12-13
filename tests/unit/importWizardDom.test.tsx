@@ -167,3 +167,22 @@ it('keeps the first document and its embedded images when the separate photo upl
   expect(useStore.getState().toast?.text).toContain('照片上传失败')
  } finally { window.removeEventListener('assets-changed', changed) }
 })
+
+it.each([
+ ['https://example.invalid/article', ''],
+ ['活动地点', '<section data-tools="fixture"><p>活动地点</p></section>'],
+])('inserts the text-only fallback at the original selection: %s', async (plain, rich) => {
+ await render({ initialText: '开头「待替换」结尾' })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ field.setSelectionRange(3, 6)
+ const event = new Event('paste', { bubbles: true, cancelable: true })
+ Object.defineProperty(event, 'clipboardData', {
+  value: { getData: (format: string) => format === 'text/plain' ? plain : rich },
+ })
+ await act(async () => { field.dispatchEvent(event) })
+ expect(event.defaultPrevented).toBe(true)
+ expect(field.value).toBe('开头「待替换」结尾')
+ await click('[data-testid="intake-text"]')
+ expect(field.value).toBe(`开头「${plain}」结尾`)
+ expect(host.querySelector('[data-testid="intake"]')).toBeNull()
+})

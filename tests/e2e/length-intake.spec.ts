@@ -56,6 +56,14 @@ test('把文章交给我：粘贴链接、排好版的推文时问怎么用；�
   await expect(page.getByTestId('import-text')).toHaveValue('https://mp.weixin.qq.com/s/example')
   await page.getByTestId('import-text').fill('')
 
+  // 如果选择只粘贴文字，替换原选区，中间的链接不应被挪到文末。
+  await page.getByTestId('import-text').fill('开头「待替换」结尾')
+  await page.getByTestId('import-text').evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 6))
+  await paste(page, 'import-text', 'https://example.invalid/article')
+  await page.getByTestId('intake-text').click()
+  await expect(page.getByTestId('import-text')).toHaveValue('开头「https://example.invalid/article」结尾')
+  await page.getByTestId('import-text').fill('')
+
   // 公众号 / 秀米复制的推文：提取内容，在这里重新排版
   const rich = '<section style="background-color: #fdf3e7; padding: 12px"><p style="font-size: 20px"><strong>新学期开学典礼</strong></p></section><section style="border: 1px solid #cccccc"><p>九月一日上午，学校在体育馆举行开学典礼，全体新生参加。</p></section><section style="border-left: 3px solid #aa0000"><h2>校长致辞</h2><p>校长勉励同学们珍惜时光。</p></section>'
   await paste(page, 'import-text', '新学期开学典礼', rich)

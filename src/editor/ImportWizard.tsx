@@ -139,7 +139,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
   const [enriched, setEnriched] = useState<{ before: string; changes: string[]; check: EnrichCheck } | null>(null)
   const noteOf = (a: Asset) => (notes[a.id] ?? '').trim()
   /** 把文章交给我：粘贴的是链接或排好版的推文时，问一下怎么用 */
-  const [intake, setIntake] = useState<(Intake & { plain: string }) | null>(null)
+  const [intake, setIntake] = useState<(Exclude<Intake, { kind: 'text' }> & { plain: string; draft: string; start: number; end: number }) | null>(null)
   const [article, setArticle] = useState<{ url?: string; html?: string; mode?: 'keep' | 'relayout' } | null>(null)
   const [dragging, setDragging] = useState(false)
   const onPasteText = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -147,7 +147,17 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     const kind = classifyPaste(plain, e.clipboardData.getData('text/html'))
     if (kind.kind === 'text') return setIntake(null)
     e.preventDefault()
-    setIntake({ ...kind, plain })
+    const { value: draft, selectionStart: start, selectionEnd: end } = e.currentTarget
+    setIntake({ ...kind, plain, draft, start, end })
+  }
+  const pastePlainText = () => {
+    if (!intake) return
+    const { plain, draft, start, end } = intake
+    // If another import changed the draft, don't overwrite text at stale offsets.
+    setText((current) => current === draft
+      ? current.slice(0, start) + plain + current.slice(end)
+      : (current ? current + '\n' : '') + plain)
+    setIntake(null)
   }
   /** 拖进来的文件：文稿读出文字（Word 里的图片一起加入），照片加入照片列表 */
   const onDropFiles = (e: React.DragEvent<HTMLTextAreaElement>) => {
@@ -670,7 +680,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
                 onDrop={onDropFiles}
                 data-testid="import-text"
               />
-              {intake && intake.kind !== 'text' && (
+              {intake && (
                 <div className="intake-box" data-testid="intake">
                   <h5>{intake.kind === 'url' ? '这是一个文章链接' : `粘贴的是排好版的推文${intake.images ? `（${intake.images} 张图片）` : ''}`}</h5>
                   <p className="hint">
@@ -687,7 +697,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
                         <button onClick={() => (setArticle({ html: intake.html, mode: 'keep' }), setIntake(null))} data-testid="intake-keep">保留原样式导入</button>
                       </>
                     )}
-                    <button onClick={() => (setText((t) => (t ? `${t}\n` : '') + intake.plain), setIntake(null))} data-testid="intake-text">只当作文字粘贴</button>
+                    <button onClick={pastePlainText} data-testid="intake-text">只当作文字粘贴</button>
                   </div>
                 </div>
               )}
