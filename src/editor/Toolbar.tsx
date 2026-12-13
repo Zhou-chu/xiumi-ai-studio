@@ -378,9 +378,13 @@ export function Toolbar() {
   const moreRef = useRef<HTMLDivElement>(null)
   const moreButton = useRef<HTMLButtonElement>(null)
   const closeSecondaryModal = () => {
-    setMoreOpen(false)
     setModal('')
-    if (moreButton.current?.getClientRects().length) moreButton.current.focus()
+    // The phone disclosure in workspace-responsive.css collapses on return.
+    // On wider screens keep the opener visible so Modal can restore focus.
+    if (window.matchMedia?.('(max-width: 700px)').matches) {
+      setMoreOpen(false)
+      moreButton.current?.focus()
+    }
   }
   useEffect(() => {
     if (!moreOpen || modal) return
