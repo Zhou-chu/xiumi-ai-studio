@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
-import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, isPhotoSlot, fitOf } from '../../src/core/slots'
+import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, skeleton, isPhotoSlot, fitOf } from '../../src/core/slots'
 const parse=(s:string)=>new JSDOM(s).window.document
 afterEach(()=>vi.unstubAllGlobals())
 describe('slot DOM edge cases',()=>{
@@ -81,4 +81,13 @@ describe('reusing a single-photo module from an imported article', () => {
     expect(result.removed).toBe(1)
     expect(result.html).toBe('<article><p>会议正文</p></article>')
   })
+})
+
+it('detects, replaces and removes background-photo declarations regardless of CSS letter case', () => {
+  const html = '<article><p>说明保留</p><section><svg viewBox="0 0 400 200" style="BACKGROUND-IMAGE: url(/media/old.jpg)"></svg></section></article>'
+  expect(backgroundPhotos(html, parse)).toEqual([{ src: '/media/old.jpg', count: 1 }])
+  const replacement = setBackgroundPhoto(html, '/media/old.jpg', { src: '/media/new.jpg' }, { parse })
+  expect(backgroundPhotos(replacement, parse)).toEqual([{ src: '/media/new.jpg?fit=100%3A50&w=1080', count: 1 }])
+  expect(removeBackgroundPhotos(html, parse)).toEqual({ html: '<article><p>说明保留</p></article>', removed: 1 })
+  expect(skeleton(html, parse)).toBe(skeleton(html.replace('BACKGROUND-IMAGE', 'background-image').replace('old.jpg', 'other.jpg'), parse))
 })

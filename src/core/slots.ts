@@ -491,6 +491,7 @@ export function removeImage(html: string, index: number, parse: Parse = defaultP
   return root.innerHTML
 }
 
+const BG_STYLES = '[style*="background-image" i]'
 const BG_URL = /background-image:\s*url\((['"]?)(.*?)\1\)/i
 const bgUrlOf = (el: Element) => (el.getAttribute('style') ?? '').match(BG_URL)?.[2] ?? ''
 /** 以背景图嵌入的照片（秀米的 SVG 轮播、拼图等）：JPG 或已换成本地素材，且内部没有文字；PNG/GIF 背景多为纹理花边，不算 */
@@ -508,7 +509,7 @@ export interface BackgroundPhoto {
 export function backgroundPhotos(html: string, parse: Parse = defaultParse): BackgroundPhoto[] {
   if (!/background-image/i.test(html)) return []
   const seen = new Map<string, BackgroundPhoto>()
-  for (const el of Array.from(rootOf(html, parse).querySelectorAll('[style*="background-image"]'))) {
+  for (const el of Array.from(rootOf(html, parse).querySelectorAll(BG_STYLES))) {
     if (!isBackgroundPhoto(el)) continue
     const src = bgUrlOf(el)
     const hit = seen.get(src)
@@ -522,7 +523,7 @@ export function backgroundPhotos(html: string, parse: Parse = defaultParse): Bac
 export function setBackgroundPhoto(html: string, src: string, ref: { src: string }, opts: { parse?: Parse; ratio?: number } = {}): string {
   if (!SAFE_SRC.test(ref.src)) return html
   const root = rootOf(html, opts.parse ?? defaultParse)
-  for (const el of Array.from(root.querySelectorAll('[style*="background-image"]'))) {
+  for (const el of Array.from(root.querySelectorAll(BG_STYLES))) {
     if (bgUrlOf(el) !== src || !isBackgroundPhoto(el)) continue
     const box = el.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number)
     const ratio = box?.length === 4 && box[2] > 0 ? box[3] / box[2] : opts.ratio
@@ -551,7 +552,7 @@ export function removeBackgroundPhotos(html: string, parse: Parse = defaultParse
   if (!/background-image/i.test(html)) return { html, removed: 0 }
   const root = rootOf(html, parse)
   let removed = 0
-  for (const el of Array.from(root.querySelectorAll('[style*="background-image"]'))) {
+  for (const el of Array.from(root.querySelectorAll(BG_STYLES))) {
     if (!el.isConnected || !isBackgroundPhoto(el)) continue
     backgroundFrameOf(el, root).remove()
     removed++
@@ -562,7 +563,7 @@ export function removeBackgroundPhotos(html: string, parse: Parse = defaultParse
 /** 结构指纹：去掉文字和图片地址后的 HTML，用于合并样式相同的模板部件 */
 export function skeleton(html: string, parse: Parse = defaultParse): string {
   const root = rootOf(html, parse)
-  for (const el of Array.from(root.querySelectorAll('[style*="background-image"]'))) {
+  for (const el of Array.from(root.querySelectorAll(BG_STYLES))) {
     if (isBackgroundPhoto(el)) el.setAttribute('style', (el.getAttribute('style') ?? '').replace(BG_URL, 'background-image: url()'))
   }
   for (const t of textNodes(root)) t.textContent = ''
