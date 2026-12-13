@@ -79,7 +79,7 @@ export function HtmlTypographyControls({ rootRef, onCommit }: { rootRef: RefObje
     setMessage('已应用，可继续调整选中文字或撤销')
   }
 
-  function onToolbarKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
+  function onToolbarKeyDown(event: KeyboardEvent<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>) {
     event.stopPropagation()
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return
     const key = event.key.toLowerCase()
@@ -91,18 +91,18 @@ export function HtmlTypographyControls({ rootRef, onCommit }: { rootRef: RefObje
     if (document.execCommand?.(key === 'y' || event.shiftKey ? 'redo' : 'undo')) onCommit()
   }
 
-  return <span ref={toolbar} className="rich-typography-controls imported-typography-controls" onKeyDown={onToolbarKeyDown}>
-    <label>字体<select aria-label="原文字体" disabled={!available} value="" onChange={e => { apply('fontFamily', e.target.value); e.currentTarget.focus() }}>
+  return <span ref={toolbar} className="rich-typography-controls imported-typography-controls">
+    <label>字体<select onKeyDown={onToolbarKeyDown} aria-label="原文字体" disabled={!available} value="" onChange={e => { apply('fontFamily', e.target.value); e.currentTarget.focus() }}>
       <option value="">选择字体</option>{TEXT_FONTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
     </select></label>
-    <label>字号<select aria-label="原文字号" disabled={!available} value="" onChange={e => { apply('fontSize', e.target.value); e.currentTarget.focus() }}>
+    <label>字号<select onKeyDown={onToolbarKeyDown} aria-label="原文字号" disabled={!available} value="" onChange={e => { apply('fontSize', e.target.value); e.currentTarget.focus() }}>
       <option value="">选择字号</option>{TEXT_SIZES.map(n => <option key={n} value={n + 'px'}>{n}px</option>)}
     </select></label>
     {MARKS.map(([command, label, name]) =>
-      <button type="button" key={command} aria-label={'原文' + name} title={name} aria-pressed={marks[command] ?? false}
+      <button type="button" onKeyDown={onToolbarKeyDown} key={command} aria-label={'原文' + name} title={name} aria-pressed={marks[command] ?? false}
         className={marks[command] === true ? 'on' : ''} disabled={!available} onMouseDown={e => e.preventDefault()}
         onClick={e => { apply(command); e.currentTarget.focus() }}>{label}</button>)}
-    <label>文字颜色<input type="color" aria-label="原文文字颜色" disabled={!available} defaultValue="#222222"
+    <label>文字颜色<input type="color" onKeyDown={onToolbarKeyDown} aria-label="原文文字颜色" disabled={!available} defaultValue="#222222"
       onChange={e => { apply('foreColor', e.target.value); e.currentTarget.focus() }} /></label>
     <span className="rich-typography-hint" role="status">{message}</span>
   </span>
