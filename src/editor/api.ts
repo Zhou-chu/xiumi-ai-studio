@@ -124,7 +124,9 @@ async function req<T>(method: string, url: string, body?: unknown, signal?: Abor
     init.body = JSON.stringify(body)
     init.headers = { 'content-type': 'application/json' }
   }
-  const res = await fetch(url, init)
+  const res = import.meta.env.MODE === 'preview'
+    ? await (await import('./staticPreview')).previewRequest(url, init)
+    : await fetch(url, init)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(data?.error ?? `${res.status} ${res.statusText}`, res.status)
