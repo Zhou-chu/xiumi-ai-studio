@@ -186,3 +186,24 @@ it.each([
  expect(field.value).toBe(`开头「${plain}」结尾`)
  expect(host.querySelector('[data-testid="intake"]')).toBeNull()
 })
+
+it.each(['drop', 'picker'] as const)('keeps manual edits typed while a %s document is loading', async (source) => {
+ const doc = new File(['fixture'], '活动纪要.docx')
+ let resolve!: (value: Awaited<ReturnType<typeof api.importFile>>) => void
+ vi.mocked(api.importFile).mockImplementationOnce(() => new Promise(done => { resolve = done }))
+ await render({ initialText: text })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ if (source === 'drop') {
+  await act(async () => { fileDrag(field, 'drop', [doc]) })
+ } else {
+  const picker = host.querySelector<HTMLInputElement>('[data-testid="import-file"]')!
+  Object.defineProperty(picker, 'files', { value: [doc], configurable: true })
+  await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+ }
+ expect(api.importFile).toHaveBeenCalledExactlyOnceWith(doc)
+ const edited = '# 活动计划\n现场新记下的事项'
+ await input('[data-testid="import-text"]', edited)
+ expect(field.value).toBe(edited)
+ await act(async () => resolve({ text: '从 Word 导入的纪要', assets: [] } as Awaited<ReturnType<typeof api.importFile>>))
+ expect(field.value).toBe(edited + '\n\n从 Word 导入的纪要')
+})

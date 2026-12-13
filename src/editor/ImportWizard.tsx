@@ -159,6 +159,13 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
       : (current ? current + '\n' : '') + plain)
     setIntake(null)
   }
+  const applyFileText = (imported: string, original: string) => {
+    // Document parsing can finish after the user has continued typing.
+    setText((current) => {
+      if (current === original || !current) return imported
+      return imported ? current + '\n\n' + imported : current
+    })
+  }
   /** 拖进来的文件：文稿读出文字（Word 里的图片一起加入），照片加入照片列表 */
   const onDropFiles = (e: React.DragEvent<HTMLTextAreaElement>) => {
     setDragging(false)
@@ -178,7 +185,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
       if (docs[0]) {
         try {
           const r = await api.importFile(docs[0])
-          setText(r.text)
+          applyFileText(r.text, text)
           if (r.assets.length) setImages((x) => [...x, ...r.assets])
           assetCount += r.assets.length
         } catch (error) {
@@ -617,15 +624,16 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
                     type="file"
                     accept=".docx,.md,.markdown,.txt"
                     hidden
-                    onChange={(e) =>
-                      e.target.files?.[0] &&
-                      run(async () => {
-                        const r = await api.importFile(e.target.files![0])
-                        setText(r.text)
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      void run(async () => {
+                        const r = await api.importFile(file)
+                        applyFileText(r.text, text)
                         if (r.assets.length) setImages((x) => [...x, ...r.assets])
                         window.dispatchEvent(new Event('assets-changed'))
                       }, '导入文稿…')
-                    }
+                    }}
                     data-testid="import-file"
                   />
                   📄 导入 Word / Markdown / TXT
