@@ -109,3 +109,19 @@ it('leaves out packages the include filter rejects',()=>{
  expect(existsSync(join(output,'@img/keep/package.json'))).toBe(true)
  expect(existsSync(join(output,'@img/drop'))).toBe(false)
 })
+
+it('orders required and installed optional names consistently even when manifest keys are reordered',()=>{
+ const source=join(root,'ordered'), sourceModules=join(source,'node_modules')
+ const pkg=join(sourceModules,'bundle')
+ make(pkg,'bundle','1')
+ for(const name of ['z-core','a-core','z-addon','@img/a-addon']) make(join(sourceModules,name),name,'1')
+ const collect=(deps:string[],optional:string[])=>{
+  const manifest={name:'bundle',version:'1',dependencies:Object.fromEntries(deps.map(name=>[name,'1'])),optionalDependencies:Object.fromEntries(optional.map(name=>[name,'1']))}
+  writeFileSync(join(pkg,'package.json'),JSON.stringify(manifest))
+  const graph=collectDependencyGraph(['bundle'],source)
+  return [...graph.nodes.get(graph.roots.get('bundle')!)!.dependencies.keys()]
+ }
+ const ordered=['a-core','z-core','@img/a-addon','z-addon']
+ expect(collect(['z-core','a-core'],['z-addon','@img/a-addon'])).toEqual(ordered)
+ expect(collect(['a-core','z-core'],['@img/a-addon','z-addon'])).toEqual(ordered)
+})

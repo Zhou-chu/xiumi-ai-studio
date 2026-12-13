@@ -125,3 +125,9 @@ describe('安排标题', () => {
     expect(rows.find((r) => r.text === '宣传视觉与工具自动化')?.paras).toBe(1)
   })
 })
+
+it('keeps marked heading depth and text when authors use tabs or extra spaces', () => {
+  const input = '#  **活动纪要**\r\n####\t  **现场**\r\n##   **回顾**\r\n##没有分隔符\r\n###'
+  expect(kinds(input)).toEqual(['title:活动纪要', 'h2:现场', 'h1:回顾', 'body:##没有分隔符', 'body:###'])
+  expect(kinds(planToText(planLines(input)))).toEqual(kinds(input))
+})

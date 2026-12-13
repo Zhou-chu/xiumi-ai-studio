@@ -24,12 +24,12 @@ export function planLines(input: string): PlanLine[] {
   const out: PlanLine[] = []
   if (marked) {
     // 和 parseCopy 一样：实际用到的 # 个数从少到多依次对应一、二、三级
-    const depths = [...new Set(lines.map((l) => l.match(/^(#{2,4})\s/)?.[1].length).filter((d): d is number => !!d))].sort()
+    const depths = [...new Set(lines.map((l) => l.match(/^(#{2,4})\s/)?.[1].length).filter((d): d is number => !!d))].sort((a, b) => a - b)
     lines.forEach((line, i) => {
-      const h = line.match(/^(#{1,4})\s+(.+)$/)
+      const h = line.match(/^(#{1,4})\s/)
       const labeled = line.match(LABELED_RE)
-      if (h && h[1].length === 1) out.push({ text: stripBold(h[2]), kind: out.some((l) => l.kind === 'title') ? 'h1' : 'title' })
-      else if (h) out.push({ text: stripBold(h[2]), kind: LEVEL_KINDS[Math.min(2, Math.max(0, depths.indexOf(h[1].length)))] })
+      if (h && h[1].length === 1) out.push({ text: stripBold(line.slice(h[0].length).trimStart()), kind: out.some((l) => l.kind === 'title') ? 'h1' : 'title' })
+      else if (h) out.push({ text: stripBold(line.slice(h[0].length).trimStart()), kind: LEVEL_KINDS[Math.min(2, Math.max(0, depths.indexOf(h[1].length)))] })
       else if (labeled) out.push({ text: stripBold(line.slice(labeled[0].length)), kind: LEVEL_KINDS['一二三'.indexOf(labeled[1])] })
       else if (i === 0) out.push({ text: line.replace(TITLE_LABEL_RE, ''), kind: 'title' })
       else out.push({ text: line, kind: 'body' })

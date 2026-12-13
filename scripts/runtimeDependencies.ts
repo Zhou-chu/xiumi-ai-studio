@@ -32,6 +32,8 @@ export interface RuntimeDependencyOptions {
 }
 
 const MAX_PACKAGES = 5000
+// Pin the collation so equivalent dependency graphs order the same on all packaging hosts.
+const comparePackageNames = (a: string, b: string): number => a.localeCompare(b, 'en-US')
 
 /** Resolve the full runtime graph (dependencies + installed optionalDependencies) reachable from `names`. */
 export function collectDependencyGraph(names: string[], from: string, options: RuntimeDependencyOptions = {}) {
@@ -46,11 +48,11 @@ export function collectDependencyGraph(names: string[], from: string, options: R
     }
     const node: DependencyNode = { dir, name: meta.name, version: meta.version, dependencies: new Map() }
     nodes.set(dir, node)
-    for (const dependency of Object.keys(meta.dependencies ?? {}).sort()) {
+    for (const dependency of Object.keys(meta.dependencies ?? {}).sort(comparePackageNames)) {
       if (!include(dependency)) continue
       node.dependencies.set(dependency, packageDir(dependency, dir))
     }
-    for (const optional of Object.keys(meta.optionalDependencies ?? {}).sort()) {
+    for (const optional of Object.keys(meta.optionalDependencies ?? {}).sort(comparePackageNames)) {
       if (!include(optional) || node.dependencies.has(optional)) continue
       try { node.dependencies.set(optional, packageDir(optional, dir)) } catch (error) {
         // Missing platform optional packages are expected; other resolution errors are not hidden.
@@ -104,11 +106,11 @@ export function planHoistedLayout(graph: ReturnType<typeof collectDependencyGrap
     placed.push(loc)
     queue.push(loc)
   }
-  for (const [name, dir] of [...graph.roots].sort(([a], [b]) => a.localeCompare(b))) place(root, name, dir)
+  for (const [name, dir] of [...graph.roots].sort(([a], [b]) => comparePackageNames(a, b))) place(root, name, dir)
   while (queue.length) {
     const from = queue.shift()!
     const deps = graph.nodes.get(from.node!)!.dependencies
-    for (const [name, dir] of [...deps].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [name, dir] of [...deps].sort(([a], [b]) => comparePackageNames(a, b))) {
       const passed: Location[] = []
       let highest: Location | null = null
       let found = false
