@@ -20,6 +20,7 @@ import { gunzipSync } from 'node:zlib'
 import { Zip, ZipDeflate } from 'fflate'
 import sharp from 'sharp'
 import { copyRuntimeDependencies } from './runtimeDependencies'
+import { readTar } from './packageMacTar'
 
 const ROOT = join(import.meta.dirname, '..')
 const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
@@ -102,30 +103,6 @@ for (const arch of ['arm64', 'x64'] as const) {
   mkdirSync(join(RES, 'node', arch), { recursive: true })
   writeFileSync(join(RES, 'node', arch, 'node'), files[`${dir}/bin/node`])
   writeFileSync(join(RES, 'node', arch, 'LICENSE'), files[`${dir}/LICENSE`])
-}
-
-/** 从 tar 包里取出指定的几个普通文件（ustar 格式；不需要的条目跳过） */
-function readTar(tar: Buffer, wanted: string[]): Record<string, Buffer> {
-  const out: Record<string, Buffer> = {}
-  const str = (from: number, len: number) => tar.toString('utf8', from, from + len).replace(/\0.*$/s, '')
-  let longName = ''
-  for (let at = 0; at + 512 <= tar.length; ) {
-    if (tar.subarray(at, at + 512).every((b) => b === 0)) break
-    const size = parseInt(str(at + 124, 12).trim() || '0', 8)
-    const type = String.fromCharCode(tar[at + 156] || 48)
-    const prefix = str(at + 345, 155)
-    const name = longName || (prefix ? `${prefix}/${str(at, 100)}` : str(at, 100))
-    longName = ''
-    const data = tar.subarray(at + 512, at + 512 + size)
-    if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '')
-    else if (type === 'x') {
-      const path = /\d+ path=([^\n]*)\n/.exec(data.toString('utf8'))?.[1]
-      if (path) longName = path
-    } else if ((type === '0' || type === '7') && wanted.includes(name)) out[name] = Buffer.from(data)
-    at += 512 + Math.ceil(size / 512) * 512
-  }
-  for (const w of wanted) if (!out[w]) throw new Error(`tar 包里缺少 ${w}`)
-  return out
 }
 
 // ---------- 4. 图标 ----------
