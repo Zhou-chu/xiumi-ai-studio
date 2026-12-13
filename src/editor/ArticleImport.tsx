@@ -90,7 +90,7 @@ export function ArticleImportModal({ onClose, initialUrl, initialHtml, initialMo
     }
     setBusy(msg)
     try { await fn(current) }
-    catch (e: any) { if (current(false)) notify(e.message, 'error') }
+    catch (e) { if (current(false)) notify(e instanceof Error ? e.message : '导入失败，请重试。', 'error') }
     finally { running.current = false; if (current(false)) setBusy('') }
   }
 
@@ -121,7 +121,7 @@ export function ArticleImportModal({ onClose, initialUrl, initialHtml, initialMo
       e.preventDefault()
       setTab('url')
       setUrl(kind.url)
-      fetchUrl(kind.url)
+      void fetchUrl(kind.url)
     } else if (html) {
       e.preventDefault()
       acceptHtml(html)
@@ -133,7 +133,7 @@ export function ArticleImportModal({ onClose, initialUrl, initialHtml, initialMo
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (initialUrl) fetchUrl(initialUrl)
+    if (initialUrl) void fetchUrl(initialUrl)
     else if (initialHtml) acceptHtml(initialHtml)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时执行一次
   }, [])

@@ -105,3 +105,16 @@ it('cancel during theme or component write stops remaining work, with honest par
 it('relayout keeps unmapped image URLs and tab navigation returns to URL mode',async()=>{
  await click('nav button:nth-child(2)');await click('nav button:first-child');await fetched(html.replace('</div></body>','<img src="https://img.xiumi.us/a.png"></div></body>'));await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]');expect(relayout).toHaveBeenCalledExactlyOnceWith({text:expect.stringContaining('https://img.xiumi.us/a.png'),images:[]})
 })
+
+it('initial article fetch reports a cancelled request and permits retry without losing the draft', async () => {
+ const doc = useStore.getState().doc
+ const target = 'https://example.com/retry'
+ vi.mocked(api.fetchArticle).mockRejectedValueOnce(null).mockResolvedValueOnce({html} as any)
+ await act(async () => root.render(null))
+ await act(async () => root.render(<ArticleImportModal initialUrl={target} onClose={close} />))
+ expect(useStore.getState().toast?.text).toBe('导入失败，请重试。')
+ await click('button.primary')
+ expect(api.fetchArticle).toHaveBeenNthCalledWith(2, target)
+ expect(host.querySelector('.article-preview')?.textContent).toContain('Article body')
+ expect(useStore.getState().doc).toBe(doc)
+})

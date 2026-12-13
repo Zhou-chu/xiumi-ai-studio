@@ -77,7 +77,7 @@ export function useRoleMemory() {
   useEffect(() => {
     const f = () => setV((x) => x + 1)
     window.addEventListener('role-memory-changed', f)
-    loadRoleMemory()
+    void loadRoleMemory()
     return () => window.removeEventListener('role-memory-changed', f)
   }, [])
   return v

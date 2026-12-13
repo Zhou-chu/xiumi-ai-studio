@@ -173,7 +173,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
       notify(problems.join('；'), 'error')
       return
     }
-    run(async () => {
+    void run(async () => {
       let assetCount = 0
       if (docs[0]) {
         try {
@@ -295,8 +295,8 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     setBusy(msg)
     try {
       await fn()
-    } catch (e: any) {
-      notify(e.message, 'error')
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '操作失败，请重试。', 'error')
     } finally {
       setBusy('')
     }
@@ -405,12 +405,12 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     const next = { ...choice, [role]: key }
     setChoice(next)
     rememberChoice(next)
-    retune(nextCands, next)
+    void retune(nextCands, next)
   }
   const tuneLayout = (at: number, layout: RoleId | 'singles') => {
     const r0 = kitRun.current
     if (!r0) return
-    retune(cands, choice, r0.placements.map((p, i) => (i === at ? { ...p, layout } : p)))
+    void retune(cands, choice, r0.placements.map((p, i) => (i === at ? { ...p, layout } : p)))
   }
   /** 换一套：用到的每个名称（没锁定的）换成下一个候选 */
   const shuffle = () => {
@@ -428,7 +428,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     if (!changed) return notify('没有可换的模块：用到的名称都只有一个模块，或者已经锁定')
     setChoice(next)
     rememberChoice(next)
-    retune(cands, next)
+    void retune(cands, next)
   }
   const toggleLock = (keys: string[], lock: boolean) =>
     setLocks((s) => {
