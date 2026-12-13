@@ -56,3 +56,32 @@ it('does not offer quit in normal web mode', async () => {
   expect(host.textContent).not.toContain('保存并退出程序')
   expect(byTest('open-data')).toBeTruthy()
 })
+
+it('a failed replacement ZIP cannot restore the previous preview by mistake', async () => {
+  const makePlan = (source: string): MergePlanView => ({ source, target: 'data', ignored: 0,
+    counts: { projects: { add: 1, skip: 0, label: '项目' } }, ai: { add: [], skip: [], withKeys: false }, env: null })
+  vi.spyOn(api, 'restoreUpload')
+    .mockResolvedValueOnce({ token: 'first', plan: makePlan('first.zip') })
+    .mockRejectedValueOnce(new Error('无法读取此备份'))
+    .mockResolvedValueOnce({ token: 'replacement', plan: makePlan('replacement.zip') })
+  const apply = vi.spyOn(api, 'restoreApply').mockResolvedValue({ copied: 1, skipped: 0, aiAdded: 0, envCopied: false })
+  await mount(<Toolbar />)
+  await click(byTest('open-data'))
+  const selectFile = async (name: string) => {
+    const field = byTest('restore-file') as HTMLInputElement
+    await act(async () => {
+      Object.defineProperty(field, 'files', { configurable: true, value: [new File(['fixture'], name, { type: 'application/zip' })] })
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+  await selectFile('first.zip')
+  expect(byTest('merge-plan')?.textContent).toContain('first.zip')
+  await selectFile('damaged.zip')
+  expect(state().toast?.text).toContain('无法读取此备份')
+  expect(byTest('restore-apply')).toBeNull()
+  expect(apply).not.toHaveBeenCalled()
+  await selectFile('replacement.zip')
+  expect(byTest('merge-plan')?.textContent).toContain('replacement.zip')
+  await click(byTest('restore-apply'))
+  expect(apply).toHaveBeenCalledExactlyOnceWith('replacement')
+})

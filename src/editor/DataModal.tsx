@@ -57,7 +57,7 @@ export function DataModal({ info, onClose }: { info: AppInfo | null; onClose: ()
     try {
       await fn()
     } catch (e) {
-      notify((e as Error).message, 'error')
+      notify(e instanceof Error ? e.message : '操作失败，请重试。', 'error')
     } finally {
       setBusy('')
     }
@@ -123,7 +123,10 @@ export function DataModal({ info, onClose }: { info: AppInfo | null; onClose: ()
         onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) run('读取备份…', async () => setRestore(await api.restoreUpload(f)))
+          if (!f) return
+          // Selecting another ZIP invalidates the old confirmation, even if reading fails.
+          setRestore(null)
+          void run('读取备份…', async () => setRestore(await api.restoreUpload(f)))
         }}
       />
       {restore && (
