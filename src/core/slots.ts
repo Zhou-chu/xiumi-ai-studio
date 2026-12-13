@@ -389,12 +389,16 @@ function captionedFrameOf(img: Element, root: Element): Element {
 
 /** 模板里的“单图”框（含图注）：每个照片位一份，有相框装饰的才算；光秃的照片不算 */
 export function extractSingleFrames(html: string, opts: { parse?: Parse; ratios?: Record<string, number> } = {}): string[] {
+  return extractSingleFrameDetails(html, opts).map((frame) => frame.html)
+}
+
+export function extractSingleFrameDetails(html: string, opts: { parse?: Parse; ratios?: Record<string, number> } = {}): { html: string; text: string }[] {
   const root = rootOf(html, opts.parse ?? defaultParse)
   return scan(root).flatMap(({ slot, node }) => {
     if (slot.kind !== 'image' || !isPhotoSlot(slot, opts.ratios)) return []
     const f = captionedFrameOf(node as Element, root)
     const decorated = f !== node || /border|radius|shadow|padding/i.test(f.getAttribute('style') ?? '')
-    return decorated ? [f.outerHTML] : []
+    return decorated ? [{ html: f.outerHTML, text: f.textContent ?? '' }] : []
   })
 }
 

@@ -6,7 +6,7 @@ import { blockMeta, createBlock, normalizeBlocks } from '../core/blocks'
 import { searchComponents, type LibraryComponent } from '../core/components'
 import { kitLevels, type Kit } from '../core/assemble'
 import { roleDef, ROLES, type RoleGroup, type RoleId } from '../core/roles'
-import { extractSingleFrames, type Parse } from '../core/slots'
+import { extractSingleFrameDetails, type Parse } from '../core/slots'
 import { FIT_TEXT, type Fit } from '../core/templateCheck'
 import type { Block, Doc } from '../core/types'
 import { api, type Template } from './api'
@@ -51,11 +51,10 @@ export function kitCandidates(templates: Template[], picked: string[], comps: Li
     for (const id of picked) {
       const t = templates.find((x) => x.id === id)
       if (!t) continue
-      const frames: string[] = []
-      for (const b of normalizeBlocks(t.blocks)) if (b.type === 'html') frames.push(...extractSingleFrames(b.props.html, { parse }))
+      const frames = normalizeBlocks(t.blocks).flatMap((b) => b.type === 'html' ? extractSingleFrameDetails(b.props.html, { parse }) : [])
       // 优先带图注的相框；同一种相框只留一份
-      const withCaption = frames.find((f) => /[一-鿿A-Za-z]/.test(f.replace(/<[^>]+>/g, '')))
-      const html = withCaption ?? frames[0]
+      const withCaption = frames.find(({ text }) => /[一-鿿A-Za-z]/.test(text))
+      const html = (withCaption ?? frames[0])?.html
       if (html) {
         out.push({ key: `t:${t.id}:frame`, role: 'img1', block: createBlock('html', { html, label: '单图' }), from: t.name, label: '单图（从模板的图片框提取）', theme: themeOf(t) })
         break

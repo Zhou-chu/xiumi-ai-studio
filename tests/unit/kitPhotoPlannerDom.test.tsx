@@ -70,3 +70,12 @@ it('removing photos prunes undersized groups and selection but preserves valid r
 it('group layout availability, automatic layout and empty photos are honest',async()=>{
  await render(<PhotoHarness layout={['img1']} initialGroups={[{id:'g',photos:['a1','a2'],layout:''}]}/>);expect(host.textContent).toContain('没有 2 图版式');await render(<PhotoHarness key="auto" layout={[]} initialGroups={[{id:'g',photos:['a1','a2'],layout:''}]}/>);expect(host.textContent).toContain('排版时决定');await render(<PhotoHarness key="empty" start={[]}/>);expect(host.textContent).toContain('还没有照片')
 })
+
+it('prefers the frame with a real caption over encoded punctuation', () => {
+ const original = createBlock('html', {
+  html: '<figure><img src="/media/plain.jpg"><figcaption>&amp;</figcaption></figure><figure><img src="/media/scene.jpg"><figcaption>活动现场</figcaption></figure>',
+ })
+ const imported = {...template, blocks: [original], roles: {[original.id]: 'other'}}
+ const candidate = kitCandidates([imported], [imported.id], [], []).find(c => c.role === 'img1')
+ expect(candidate?.block.props).toMatchObject({html: expect.stringContaining('/media/scene.jpg')})
+})
