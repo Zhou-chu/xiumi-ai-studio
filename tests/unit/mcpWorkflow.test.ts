@@ -238,3 +238,68 @@ describe('MCP client contracts and offline error states', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+describe('MCP assisted authoring and recovery', () => {
+  it.each([[-1, 'minimal-magazine'], [99, 'tech-blue']] as const)('uses the available design nearest index %s and retains the normalized outline', async (designIndex, themeId) => {
+    let saved: Doc | undefined
+    const fetch = fakeApi((path, req) => {
+      if (path === '/api/assets') return Response.json([{ id: 'illustration', file: 'meeting.png', name: '活动照片', width: 80, height: 50 }])
+      if (path === '/api/ai/outline') {
+        expect(JSON.parse(String(req?.body))).toEqual({ text: '# 原稿', imageNames: ['活动照片'] })
+        return Response.json({ title: '整理后的活动', sections: [{ heading: '安排', paragraphs: ['上午会议。'] }] })
+      }
+      if (path === '/api/ai/design') {
+        expect(JSON.parse(String(req?.body))).toMatchObject({ hint: '简明版式' })
+        return Response.json({ designs: [{ type: { headingFont: 'serif' } }, { type: { headingFont: 'sans' } }] })
+      }
+      expect(req?.method).toBe('PUT')
+      saved = JSON.parse(String(req?.body))
+      return Response.json({ updatedAt: 120, revision: 'designed' })
+    })
+    const result = await tool('xiumi_create_project', { text: '# 原稿', use_ai: true, style_hint: '简明版式', design_index: designIndex, image_asset_ids: ['illustration', 'absent'] })
+    expect(result.created).toMatchObject({ title: '整理后的活动', themeId, revision: 'designed' })
+    expect(JSON.stringify(saved)).toContain('上午会议。')
+    expect(fetch.mock.calls.map(([url, req]) => [new URL(url).pathname, req?.method])).toEqual([
+      ['/api/assets', 'GET'], ['/api/ai/outline', 'POST'], ['/api/ai/design', 'POST'], [expect.stringContaining('/api/projects/'), 'PUT'],
+    ])
+  })
+
+  it('falls back to the original draft and local layout for incomplete successful design responses', async () => {
+    let saved: Doc | undefined
+    fakeApi((path, req) => {
+      if (path.startsWith('/api/ai/')) return Response.json({})
+      saved = JSON.parse(String(req?.body))
+      return Response.json({ updatedAt: 100, revision: 'fallback' })
+    })
+    const result = await tool('xiumi_create_project', { text: '# 活动纪要\n\n## 会后安排\n\n现场志愿者收尾。', use_ai: true })
+    expect(result.created).toMatchObject({ title: '活动纪要', revision: 'fallback' })
+    expect(JSON.stringify(saved)).toContain('现场志愿者收尾。')
+  })
+
+  it('does not save a project when assisted outlining is temporarily unavailable', async () => {
+    const fetch = fakeApi(() => Response.json({ error: '服务重启中' }, { status: 503 }))
+    expect(await tool('xiumi_create_project', { text: '# 原稿', use_ai: true })).toMatchObject({
+      isError: true, content: [{ text: expect.stringContaining('503：服务重启中') }],
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/ai/outline'])
+  })
+
+  it.each([
+    [[], undefined],
+    [[{ op: 'move', id: 'missing', to: 0 }], 0],
+  ] as const)('does not save accepted editing proposals with no applicable operations: %j', async (ops, invalidIndex) => {
+    const fetch = fakeApi(path => Response.json(path.endsWith('/edit') ? { ops, reply: '没有可应用的改动' } : project))
+    const response = await tool('xiumi_ai_edit', { project_id: project.id, instruction: '调整模块', selected_id: 'paragraph-1', accept: true })
+    expect(response).toMatchObject({ applied: 0, rejected: invalidIndex === undefined ? [] : [{ index: invalidIndex }], reply: '没有可应用的改动' })
+    expect(response).not.toHaveProperty('project')
+    expect(fetch.mock.calls.map(([, req]) => req?.method)).toEqual(['GET', 'POST'])
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({ selectedId: 'paragraph-1' })
+  })
+
+  it('keeps the descriptive label of a named version', async () => {
+    const version = { id: 'v2', label: '修改前的稿件' }
+    const fetch = fakeApi((_path, req) => req?.method === 'POST' ? Response.json(version) : Response.json(project))
+    expect(await tool('xiumi_save_version', { project_id: project.id, label: version.label })).toEqual(version)
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ doc: project, label: version.label })
+  })
+})

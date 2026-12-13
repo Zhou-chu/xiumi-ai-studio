@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
-import { extractSlots, fillSlots, slotRawTexts, extractFrames, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, isPhotoSlot, fitOf } from '../../src/core/slots'
+import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, isPhotoSlot, fitOf } from '../../src/core/slots'
 const parse=(s:string)=>new JSDOM(s).window.document
 afterEach(()=>vi.unstubAllGlobals())
 describe('slot DOM edge cases',()=>{
@@ -41,4 +41,44 @@ describe('slot DOM edge cases',()=>{
   expect(slotAligns('<section style="display:flex;justify-content:end"><p>正文</p></section>',parse).t0.align).toBe('right')
   expect(setSlotAlignment('<span>文字</span>','t0','right',parse)).toContain('text-align: right')
  })
+})
+
+describe('reusing a single-photo module from an imported article', () => {
+  const photo = (id: string) => `<img src="/media/${id}.jpg" width="100" height="75">`
+  const card = (id: string, caption: string) => `<figure data-id="${id}">${photo(id)}<figcaption>${caption}</figcaption></figure>`
+  it('reuses each captioned photo without pulling in a neighboring photo or article paragraph', () => {
+    const text = '这是正文内容，应当留在原来的文章中，不应被放进复用图片模块。'.repeat(3)
+    const content = `<article><p>${text}</p><div>${card('a', '校园活动')}${card('b', '会议现场')}</div></article>`
+    const frames = extractSingleFrames(content, { parse })
+    expect(frames).toHaveLength(2)
+    expect(frames[0]).toContain('校园活动')
+    expect(frames[0]).not.toContain('/media/b.jpg')
+    expect(frames[1]).toContain('会议现场')
+    expect(frames[1]).not.toContain('这是正文')
+  })
+
+  it('keeps the short caption but leaves an enclosing long paragraph outside the frame', () => {
+    const text = '正文资料仅供本篇阅读，不与单图模块一起复用。'.repeat(4)
+    const frames = extractSingleFrames(`<article>${card('a', '校园活动')}<p>${text}</p></article>`, { parse })
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toContain('校园活动')
+    expect(frames[0]).not.toContain('正文资料')
+    expect(extractSingleFrames(photo('plain'), { parse })).toEqual([])
+  })
+
+  it('counts repeated carousel backgrounds once per source and preserves the surrounding text when removing photos', () => {
+    const slide = (src: string) => `<svg viewBox="0 0 400 200" style="background-image:url(${src})"></svg>`
+    const html = `<article><p>会议正文</p><section>${slide('/media/a.jpg')}${slide('/media/b.jpg')}${slide('/media/a.jpg')}</section></article>`
+    expect(backgroundPhotos('<p>只有文字</p>', parse)).toEqual([])
+    expect(backgroundPhotos(html, parse)).toEqual([{ src: '/media/a.jpg', count: 2 }, { src: '/media/b.jpg', count: 1 }])
+    const updated = parse(setBackgroundPhoto(html, '/media/a.jpg', { src: '/media/replaced.jpg' }, { parse }))
+    expect([...updated.querySelectorAll('svg')].map(el => el.getAttribute('style'))).toEqual([
+      expect.stringContaining('/media/replaced.jpg?fit=100%3A50'),
+      expect.stringContaining('/media/b.jpg'),
+      expect.stringContaining('/media/replaced.jpg?fit=100%3A50'),
+    ])
+    const result = removeBackgroundPhotos(html, parse)
+    expect(result.removed).toBe(1)
+    expect(result.html).toBe('<article><p>会议正文</p></article>')
+  })
 })
