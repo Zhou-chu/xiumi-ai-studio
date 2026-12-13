@@ -4,10 +4,15 @@ import { readFile } from 'node:fs/promises'
 test('adds an editorial replay, scrubs it, and recovers it after reload', async ({ page }) => {
   await page.goto('/')
   await page.getByTestId('tab-projects').click()
+  const savedBlank = page.waitForResponse(response => response.request().method() === 'PUT'
+    && /\/api\/projects\/[^/]+$/.test(response.url()) && response.ok())
   await page.getByRole('button', { name: '新建空白项目' }).click()
+  await savedBlank
+  await expect(page.getByTestId('save-status')).toHaveText('已保存')
+  const open = page.getByTestId('replay-open')
+  await expect(open).toHaveCount(0)
   await page.getByTestId('tab-blocks').click()
   await page.getByTestId('lib-replay').click()
-  const open = page.getByTestId('replay-open')
   await expect(open).toHaveCount(1)
   await open.click()
   const dialog = page.getByRole('dialog', { name: '预览编辑回放' })

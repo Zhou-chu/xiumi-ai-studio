@@ -154,11 +154,15 @@ for (const viewport of viewports) {
         expect(await body.evaluate(el => el.scrollWidth - el.clientWidth), `${trigger} must not require sideways form scrolling`).toBeLessThanOrEqual(1)
         await close.tap()
         await expect(dialog).toHaveCount(0)
-        if (trigger === 'open-ai-settings') {
+        if (trigger === 'open-ai-settings' && viewport.width <= 700) {
           await expect(page.getByTestId(trigger)).toBeHidden()
+          await expect(page.getByTestId('toolbar-more')).toHaveAttribute('aria-expanded', 'false')
           await expect(page.getByTestId('toolbar-more')).toBeFocused()
         } else {
           await expect(page.getByTestId(trigger)).toBeFocused()
+          if (trigger === 'open-ai-settings') {
+            await expect(page.getByTestId('toolbar-more')).toHaveAttribute('aria-expanded', 'true')
+          }
         }
       }
       // Reopening and Escape must not leave a mask over the editor.
