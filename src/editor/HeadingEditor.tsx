@@ -1,6 +1,6 @@
 // 自己安排标题：左边是全部文案，选中文字（或直接点一行）后在旁边的小窗里定为几级标题；
 // 右边是目前的标题级别安排，可以升级、降级、删除（改回正文）。所有标题按原文顺序排列。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { clearHeading, effectiveLevels, isHeading, LEVEL_KINDS, planLines, planToText, setSelection, shiftKind, type LineKind, type PlanLine } from '../core/headingPlan'
 import { LEVEL_NAMES } from '../core/copy'
 import { Modal } from './Modal'
@@ -21,6 +21,7 @@ interface Pick {
   top: number
   /** 下面放不下时改为向上弹出 */
   above: boolean
+  trigger?: HTMLButtonElement
 }
 
 /** 节点里的字符位置（选区的起止点可能落在元素上而不是文字节点上） */
@@ -38,6 +39,7 @@ export function HeadingEditor({ text, onApply, onClose }: { text: string; onAppl
   const [flash, setFlash] = useState<number | null>(null)
   const [hint, setHint] = useState('')
   const box = useRef<HTMLDivElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
   const update = (next: PlanLine[]) => setLines(compact(next))
 
   const levels = effectiveLevels(lines)
@@ -48,43 +50,21 @@ export function HeadingEditor({ text, onApply, onClose }: { text: string; onAppl
   // 弹窗打开时 Esc 先关弹窗，不关整个窗口
   useEffect(() => {
     if (!pick) return
+    if (pick.trigger) pop.current?.querySelector('button')?.focus()
     const k = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      e.preventDefault()
       e.stopPropagation()
       setPick(null)
+      pick.trigger?.focus()
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [pick])
 
-  /** 鼠标在左侧松开：选中了文字就用选中的部分，只是点了一下就用这一整行 */
-  const onUp = (e: React.MouseEvent) => {
-    const target = e.target as HTMLElement
-    if (target.closest('.he-pop')) return
-    const lineEl = target.closest<HTMLElement>('[data-line]')
+  const openPicker = (i: number, start: number, end: number, rect: DOMRect, trigger?: HTMLButtonElement) => {
     const holder = box.current
-    if (!lineEl || !holder) return setPick(null)
-    const i = Number(lineEl.dataset.line)
-    const textEl = lineEl.querySelector('[data-text]')!
-    if (lines[i].kind === 'title') {
-      setHint('第一行是推文标题，不用在这里安排。')
-      return setPick(null)
-    }
-    const sel = window.getSelection()
-    let start = 0
-    let end = lines[i].text.length
-    let rect = lineEl.getBoundingClientRect()
-    if (sel && !sel.isCollapsed && sel.rangeCount) {
-      const r = sel.getRangeAt(0)
-      if (!textEl.contains(r.startContainer) || !textEl.contains(r.endContainer)) {
-        setHint('一次只能在一行里选文字；要安排好几行，请一行一行来。')
-        return setPick(null)
-      }
-      start = offsetIn(textEl, r.startContainer, r.startOffset)
-      end = offsetIn(textEl, r.endContainer, r.endOffset)
-      rect = r.getBoundingClientRect()
-      if (start === end) return setPick(null)
-    }
+    if (!holder) return
     const area = holder.getBoundingClientRect()
     // 小窗约 170 像素高：下面放不下就向上弹
     const above = rect.bottom + 170 > area.bottom && rect.top - area.top > 170
@@ -97,14 +77,51 @@ export function HeadingEditor({ text, onApply, onClose }: { text: string; onAppl
       left: Math.max(4, Math.min(rect.left - area.left + holder.scrollLeft, holder.clientWidth - 236)),
       top: (above ? rect.top : rect.bottom) - area.top + holder.scrollTop + (above ? -6 : 6),
       above,
+      trigger,
     })
   }
+
+  // Keep the selectable prose separate from the native whole-line action.
+  // Mouse selection can span a single line, while buttons provide Enter/Space.
+  const onUp = useEffectEvent((e: MouseEvent) => {
+    if (!(e.target instanceof Element) || e.target.closest('.he-pop, button')) return
+    const lineEl = e.target.closest<HTMLElement>('[data-line]')
+    if (!lineEl) return setPick(null)
+    const i = Number(lineEl.dataset.line)
+    const textEl = lineEl.querySelector('[data-text]')!
+    if (lines[i].kind === 'title') {
+      setHint('第一行是推文标题，不用在这里安排。')
+      return setPick(null)
+    }
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed && sel.rangeCount) {
+      const r = sel.getRangeAt(0)
+      if (!textEl.contains(r.startContainer) || !textEl.contains(r.endContainer)) {
+        setHint('一次只能在一行里选文字；要安排好几行，请一行一行来。')
+        return setPick(null)
+      }
+      const start = offsetIn(textEl, r.startContainer, r.startOffset)
+      const end = offsetIn(textEl, r.endContainer, r.endOffset)
+      if (start === end) return setPick(null)
+      openPicker(i, start, end, r.getBoundingClientRect())
+    } else {
+      openPicker(i, 0, lines[i].text.length, lineEl.getBoundingClientRect())
+    }
+  })
+  useEffect(() => {
+    const holder = box.current
+    if (!holder) return
+    const onMouseUp = (e: MouseEvent) => onUp(e)
+    holder.addEventListener('mouseup', onMouseUp)
+    return () => holder.removeEventListener('mouseup', onMouseUp)
+  }, [])
 
   const choose = (kind: LineKind) => {
     if (!pick) return
     update(setSelection(lines, pick.line, pick.start, pick.end, kind))
     window.getSelection()?.removeAllRanges()
     setPick(null)
+    pick.trigger?.focus()
   }
 
   const jump = (i: number) => {
@@ -117,19 +134,33 @@ export function HeadingEditor({ text, onApply, onClose }: { text: string; onAppl
     <Modal title="自己安排标题" onClose={onClose} width={1120}>
       <p className="hint" data-testid="he-help">
         左边是全部文案：<b>用鼠标选中一段文字</b>（标题一般是整行，直接点一下这一行也行），旁边会弹出小窗，选择把它定为一级、二级还是三级标题；只选了一行里的一部分时，选中的文字会单独成行，其余仍是正文。
-        右边是目前的标题安排，可以升级、降级，或删除（不再当标题，改回正文）。标题的顺序永远和原文一致。
+        也可用 Tab 找到该行的「安排标题」，按回车选择级别。右边是目前的标题安排，可以升级、降级，或删除（不再当标题，改回正文）。标题的顺序永远和原文一致。
       </p>
       {hint && <p className="warn" role="status">{hint}</p>}
       <div className="he-layout">
-        <div className="he-left" ref={box} onMouseUp={onUp} data-testid="he-text">
+        <div className="he-left" ref={box} data-testid="he-text">
           {lines.map((l, i) => (
             <p key={i} data-line={i} className={`he-line k-${l.kind}${flash === i ? ' flash' : ''}${pick?.line === i ? ' picking' : ''}`}>
-              {l.kind !== 'body' && <span className="he-tag" aria-hidden="true">{l.kind === 'title' ? '推文标题' : LEVEL_NAMES[levels[i] - 1]}</span>}
-              <span data-text>{l.text}</span>
+              <span className="he-line-content">
+                {l.kind !== 'body' && <span className="he-tag" aria-hidden="true">{l.kind === 'title' ? '推文标题' : LEVEL_NAMES[levels[i] - 1]}</span>}
+                <span data-text>{l.text}</span>
+              </span>
+              {l.kind !== 'title' && l.text.trim() && (
+                <button
+                  type="button"
+                  className="he-line-action"
+                  aria-label={`安排标题：${l.text}`}
+                  aria-expanded={pick?.line === i}
+                  onClick={(e) => {
+                    window.getSelection()?.removeAllRanges()
+                    openPicker(i, 0, l.text.length, e.currentTarget.getBoundingClientRect(), e.currentTarget)
+                  }}
+                >安排标题</button>
+              )}
             </p>
           ))}
           {pick && (
-            <div className="he-pop" style={{ left: pick.left, top: pick.top, ...(pick.above && { transform: 'translateY(-100%)' }) }} role="dialog" aria-label="设为几级标题" data-esc-first data-testid="he-pop">
+            <div ref={pop} className="he-pop" style={{ left: pick.left, top: pick.top, ...(pick.above && { transform: 'translateY(-100%)' }) }} role="group" aria-label="设为几级标题" data-esc-first data-testid="he-pop">
               <small>将「{pick.label.length > 14 ? pick.label.slice(0, 14) + '…' : pick.label}」定为</small>
               <div className="he-pop-btns">
                 {LEVEL_KINDS.map((k, n) => (
