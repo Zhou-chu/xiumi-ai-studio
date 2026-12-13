@@ -434,11 +434,12 @@ export function fillSlots(html: string, values: SlotValues, opts: FillOptions = 
       writeText(node, v, slot.role, doc, split, bold, keepSpaces, opts.preserveWhitespace)
     }
   }
-  // 照片位、图注移除后，只剩编号标签（IMG 01）、图标和空框的区域一并移除：向外找到不含中文、不含照片的最外层
+  // 只清理空框或仅剩 IMG 编号的相框。任何语言的正文、数字和符号都可能是文章内容。
   for (const start of emptied) {
     let top: Element | null = null
     for (let el: Element | null = start; el && el !== root && el.isConnected; el = el.parentElement) {
-      if (/[一-鿿]/.test(el.textContent ?? '') || Array.from(el.querySelectorAll('img')).some((x) => !isDecorImg(x))) break
+      const text = cleanText(el.textContent ?? '')
+      if ((text && !/^IMG\s*\d+$/i.test(text)) || Array.from(el.querySelectorAll('img')).some((x) => !isDecorImg(x))) break
       top = el
     }
     top?.remove()

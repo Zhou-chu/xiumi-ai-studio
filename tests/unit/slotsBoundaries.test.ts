@@ -91,3 +91,21 @@ it('detects, replaces and removes background-photo declarations regardless of CS
   expect(removeBackgroundPhotos(html, parse)).toEqual({ html: '<article><p>说明保留</p></article>', removed: 1 })
   expect(skeleton(html, parse)).toBe(skeleton(html.replace('BACKGROUND-IMAGE', 'background-image').replace('old.jpg', 'other.jpg'), parse))
 })
+
+describe('cleaning up unused template photo slots', () => {
+  const old = '<img src="/media/template.jpg" width="180" height="120">'
+  it.each(['Field notes from Astana', 'Қош келдіңіз!', 'イベント記録', '2027', '⚡'])('preserves adjacent article text: %s', title => {
+    const html = `<article><p>${title}</p><section><span>IMG 01</span>${old}</section></article>`
+    const result = parse(fillSlots(html, { i0: '' }, { parse }))
+    expect(result.querySelector('article > p')?.textContent).toBe(title)
+    expect(result.querySelector('article > section')).toBeNull()
+  })
+
+  it('keeps a different photo and ordinary copy while removing the unused frame', () => {
+    const html = `<article><p>Part II</p><section><span>Img\u00a003</span>${old}</section><figure><img src="/media/keep.jpg"></figure></article>`
+    const result = parse(fillSlots(html, { i0: '' }, { parse }))
+    expect(result.querySelector('p')?.textContent).toBe('Part II')
+    expect(result.querySelector('section')).toBeNull()
+    expect(result.querySelector('figure img')?.getAttribute('src')).toBe('/media/keep.jpg')
+  })
+})
