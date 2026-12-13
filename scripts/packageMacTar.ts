@@ -52,6 +52,6 @@ export function readTar(tar: Buffer, wanted: readonly string[]): Record<string, 
     }
     at = bodyStart + Math.ceil(length / BLOCK) * BLOCK
   }
-  for (const name of remaining) throw new Error(`tar 包里缺少 ${name}`)
+  if (remaining.size) throw new Error(`tar 包里缺少 ${[...remaining].join('、')}`)
   return Object.fromEntries(entries)
 }

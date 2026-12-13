@@ -50,8 +50,31 @@ interface AiProfileLike {
   [k: string]: unknown
 }
 interface SettingsLike {
-  ai?: { activeId?: string; profiles?: AiProfileLike[] }
+  ai?: { activeId?: string; profiles: AiProfileLike[]; [k: string]: unknown }
   [k: string]: unknown
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Older local settings are optional; a bad profile cannot invalidate a project restore. */
+async function loadMergeSettings(dir: string): Promise<SettingsLike | null> {
+  const saved = await readJson<unknown>(join(dir, SETTINGS), null)
+  if (!isRecord(saved)) return null
+  if (!isRecord(saved.ai)) return { ...saved, ai: undefined }
+  const ai = saved.ai
+  const profiles = new Map<string, AiProfileLike>()
+  if (Array.isArray(ai.profiles)) {
+    for (const row of ai.profiles) {
+      if (!isRecord(row) || typeof row.id !== 'string' || !row.id.trim() || profiles.has(row.id)) continue
+      const { id, name, apiKey, ...rest } = row
+      profiles.set(id, { ...rest, id, ...(typeof name === 'string' && { name }), ...(typeof apiKey === 'string' && { apiKey }) })
+    }
+  }
+  return { ...saved, ai: {
+    ...ai, activeId: typeof ai.activeId === 'string' ? ai.activeId : undefined, profiles: [...profiles.values()],
+  } }
 }
 
 export interface MergePlan {
@@ -94,10 +117,10 @@ export async function planMerge(source: string, envSource: string | null, target
       files.push({ rel, category })
     }
   }
-  const src = await readJson<SettingsLike>(join(source, SETTINGS), {})
-  const dst = await readJson<SettingsLike>(join(target, SETTINGS), {})
-  const have = new Set((dst.ai?.profiles ?? []).map((p) => p.id))
-  const profiles = (src.ai?.profiles ?? []).filter((p) => p && typeof p.id === 'string')
+  const src = await loadMergeSettings(source)
+  const dst = await loadMergeSettings(target)
+  const have = new Set((dst?.ai?.profiles ?? []).map((p) => p.id))
+  const profiles = src?.ai?.profiles ?? []
   const ai = {
     add: profiles.filter((p) => !have.has(p.id)).map((p) => p.name || p.id),
     skip: profiles.filter((p) => have.has(p.id)).map((p) => p.name || p.id),
@@ -153,14 +176,18 @@ export async function applyMerge(plan: MergePlan): Promise<MergeResult> {
   // AI 设置：按 id 补充没有的配置，不改动已有配置和当前选用的模型
   let aiAdded = 0
   if (plan.ai.add.length) {
-    const src = await readJson<SettingsLike>(join(source, SETTINGS), {})
-    const dst = await readJson<SettingsLike>(join(target, SETTINGS), {})
-    const have = new Set((dst.ai?.profiles ?? []).map((p) => p.id))
-    const add = (src.ai?.profiles ?? []).filter((p) => p && typeof p.id === 'string' && !have.has(p.id))
+    const src = await loadMergeSettings(source)
+    const dst = await loadMergeSettings(target)
+    const existing = dst?.ai?.profiles ?? []
+    const have = new Set(existing.map((p) => p.id))
+    const add = (src?.ai?.profiles ?? []).filter((p) => !have.has(p.id))
     if (add.length) {
-      const profiles = [...(dst.ai?.profiles ?? []), ...add]
-      const activeId = dst.ai?.activeId || src.ai?.activeId || profiles[0].id
-      await writeJson(join(target, SETTINGS), { ...dst, ai: { activeId, profiles } })
+      const profiles = [...existing, ...add]
+      const selected = [dst?.ai?.activeId, src?.ai?.activeId].find(
+        id => id === 'env' || profiles.some(profile => profile.id === id),
+      )
+      const activeId = selected ?? profiles[0].id
+      await writeJson(join(target, SETTINGS), { ...dst, ai: { ...dst?.ai, activeId, profiles } })
       aiAdded = add.length
     }
   }
@@ -207,7 +234,7 @@ export function resolveLegacy(input: string, target = DATA): { dataDir: string; 
 /** 把当前数据打包成 zip 写入 out。包含项目、版本、模板、组件、主题、素材和去掉密钥的 AI 设置 */
 export async function writeBackup(out: Writable, version: string): Promise<{ files: number }> {
   const rels = (await walk(DATA)).filter((r) => categoryOf(r) || r === ASSET_INDEX)
-  const settings = await readJson<SettingsLike | null>(join(DATA, SETTINGS), null)
+  const settings = await loadMergeSettings(DATA)
   return new Promise((resolvePromise, reject) => {
     const zip = new Zip((err, chunk, final) => {
       if (err) return reject(err)
@@ -226,7 +253,7 @@ export async function writeBackup(out: Writable, version: string): Promise<{ fil
       const manifest = { app: APP_ID, version, createdAt: new Date().toISOString(), note: '不含 AI 密钥与 .env（公众号 AppSecret）' }
       addBytes(MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2)), false)
       if (settings) {
-        const ai = settings.ai ? { ...settings.ai, profiles: (settings.ai.profiles ?? []).map((p) => ({ ...p, apiKey: '' })) } : undefined
+        const ai = settings.ai ? { ...settings.ai, profiles: settings.ai.profiles.map((p) => ({ ...p, apiKey: '' })) } : undefined
         addBytes(SETTINGS, Buffer.from(JSON.stringify({ ...settings, ...(ai && { ai }) })), false)
       }
       for (const rel of rels) addBytes(rel, await readFile(join(DATA, rel)), /\.(?:jpg|png)$/.test(rel))

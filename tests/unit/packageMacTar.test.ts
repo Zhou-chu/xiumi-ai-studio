@@ -49,6 +49,11 @@ describe('macOS package tar runtime entries', () => {
     expect(files['runtime/README']).toEqual(Buffer.from('notes'))
   })
 
+  it('lists every missing runtime entry so the whole package can be diagnosed at once', () => {
+    const tar = entry('README', 'generic docs')
+    expect(() => readTar(tar, ['node', 'LICENSE', 'node'])).toThrow('tar 包里缺少 node、LICENSE')
+  })
+
   it('reports an absent or incomplete required file instead of returning a partial runtime', () => {
     expect(() => readTar(entry('LICENSE', 'terms'), ['node'])).toThrow('tar 包里缺少 node')
     expect(() => readTar(entry('node', 'node binary').subarray(0, 516), ['node'])).toThrow('tar 条目数据不完整')

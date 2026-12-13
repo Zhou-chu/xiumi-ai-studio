@@ -58,3 +58,39 @@ it('previews a damaged legacy project as ignored while preserving the rest of th
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it.each([
+  ['empty settings', null, []],
+  ['wrong profile collection', { ai: { profiles: { old: {} } } }, []],
+  ['mixed profile collection', { ai: { activeId: 'removed', profiles: [
+    null, { id: ' ' }, { id: 29 }, { id: 'old', name: '旧模型', apiKey: 'fixture-key' },
+    { id: 'old', name: '重复的旧模型' }, { id: 'below', name: '备用模型' },
+  ] } }, ['旧模型', '备用模型']],
+] as const)('keeps valid project files recoverable with %s', async (_case, settings, added) => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-partial-legacy-'))
+  const source = join(root, 'legacy')
+  const target = join(root, 'current')
+  const current = { ai: { activeId: 'missing', profiles: [{ id: 'current', name: '本机模型' }] }, keep: true }
+  try {
+    await mkdir(join(source, 'projects'), { recursive: true })
+    await mkdir(target)
+    const config = JSON.stringify(settings)
+    await writeFile(join(source, 'settings.json'), config)
+    await writeFile(join(source, 'projects', 'usable.json'), JSON.stringify({ id: 'usable', title: '待恢复文稿', blocks: [] }))
+    await writeFile(join(target, 'settings.json'), JSON.stringify(current))
+    const { planMerge, applyMerge } = await import('../../server/dataTools')
+    const preview = await planMerge(source, null, target)
+    expect(preview.counts.projects).toEqual({ add: 1, skip: 0 })
+    expect(preview.ai).toMatchObject({ add: added, withKeys: added.length > 0 })
+    expect(await applyMerge(preview)).toMatchObject({ copied: 1, aiAdded: added.length })
+    const restored = JSON.parse(await readFile(join(target, 'projects', 'usable.json'), 'utf8'))
+    expect(restored.title).toBe('待恢复文稿')
+    const targetSettings = JSON.parse(await readFile(join(target, 'settings.json'), 'utf8'))
+    expect(targetSettings.keep).toBe(true)
+    expect(targetSettings.ai.profiles.map((p: { name: string }) => p.name)).toEqual(['本机模型', ...added])
+    expect(targetSettings.ai.activeId).toBe(added.length ? 'current' : current.ai.activeId)
+    await expect(readFile(join(source, 'settings.json'), 'utf8')).resolves.toBe(config)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
