@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { zipSync } from 'fflate'
 import sharp from 'sharp'
+import { portableApiUrl, verificationReportEntry, type VerificationResult } from './packageVerificationReport'
 import { sharpNativePackage, windowsPowerShellOptions, windowsSystemTool } from './verifyPackageNative'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -51,15 +52,15 @@ const PATH = (process.env.PATH ?? '').split(delimiter).filter((p) => p && !['nod
 const ENV: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(NODE_|npm_|PNPM|XIUMI_|DATA_DIR|API_PORT|AI_|WECHAT_)/i.test(k) && k.toUpperCase() !== 'PATH'))
 Object.assign(ENV, { Path: PATH, LOCALAPPDATA: LOCAL, XIUMI_NO_BROWSER: '1', XIUMI_NO_PAUSE: '1', XIUMI_PORT: String(PORT) })
 
-const results: { name: string; ok: boolean; detail?: string }[] = []
+const results: VerificationResult[] = []
 async function check(name: string, fn: () => Promise<string | void> | string | void) {
   try {
     const detail = (await fn()) ?? undefined
     results.push({ name, ok: true, detail })
-    console.log(`✓ ${name}${detail ? ` — ${detail}` : ''}`)
+    console.log(`✓ ${name}`)
   } catch (e) {
-    results.push({ name, ok: false, detail: (e as Error).message })
-    console.log(`✗ ${name} — ${(e as Error).message}`)
+    results.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) })
+    console.log(`✗ ${name}（详情在验证报告）`)
   }
 }
 function assert(cond: unknown, msg: string): asserts cond {
@@ -105,7 +106,7 @@ async function api(url: string, path: string, init: RequestInit & { json?: unkno
     headers['content-type'] = 'application/json'
     body = JSON.stringify(init.json)
   }
-  const r = await fetch(url + path, { ...init, headers, body })
+  const r = await fetch(portableApiUrl(url, path), { ...init, headers, body, redirect: 'error' })
   const text = await r.text()
   let data: any = text
   try {
@@ -364,7 +365,7 @@ const report = [
   `- 环境：本开发机，PATH 已去掉 Node.js/pnpm 目录；**不是干净的 Windows 环境**`,
   `- 结果：${results.length - failed.length}/${results.length} 通过`,
   ``,
-  ...results.map((r) => `- ${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? `：${r.detail.replace(/\n/g, ' ')}` : ''}`),
+  ...results.map(verificationReportEntry),
   ``,
 ].join('\n')
 writeFileSync(join(ROOT, 'release', 'verify-report.md'), report)
