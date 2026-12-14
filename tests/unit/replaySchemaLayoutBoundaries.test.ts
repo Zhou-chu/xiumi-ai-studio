@@ -132,3 +132,24 @@ it('uses consistent background samples from gradient bands, and permits image ba
   expect(backgroundAt(doc, 5, 320)).toBeNull()
   expect(baseColor(doc)).toBe('#000000')
 })
+
+it.each([true, [12], 'Infinity', Number.POSITIVE_INFINITY, 0, -3, ' '])(
+  'leaves optional playback timing unset when its imported value is not a positive finite scalar (%j)',
+  value => {
+    expect(normalizeReplay({ playback: { start: value, typeSpeed: value } }).playback).toEqual({ trigger: 'auto', pace: 'fast' })
+  },
+)
+
+it('preserves finite playback timing and round-trips imported custom glyphs', () => {
+  const doc = normalizeReplay({
+    playback: { start: ' 2.25 ', typeSpeed: 1, loop: { hold: '30' } },
+    glyphs: {
+      heading: { '秀': { d: 'M0 0 L2 3 Z', adv: 1800 }, '🌱': { d: 'M1 1', adv: '9999' }, '两个': { d: 'M0 0' } },
+      'bad font': { x: { d: 'M1 1' } },
+      empty: { x: { d: 'not path data' } },
+    },
+  })
+  expect(doc.playback).toEqual({ trigger: 'auto', pace: 'fast', start: 2.25, typeSpeed: 2, loop: { hold: 30 } })
+  expect(doc.glyphs).toEqual({ heading: { '秀': { d: 'M0 0 L2 3 Z', adv: 1800 }, '🌱': { d: 'M1 1', adv: 3000 } } })
+  expect(normalizeReplay(doc)).toEqual(doc)
+})
