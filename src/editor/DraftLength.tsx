@@ -92,6 +92,8 @@ export function DraftLengthPanel({ doc, slim, setSlim, compact }: { doc: Doc; sl
   const notify = useStore((s) => s.notify)
   const len = useMemo(() => draftLength(doc), [doc])
   const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<{ source: Doc; docs: Doc[]; saved: number } | null>(null)
+  const resume = pending?.source === doc ? pending : null
   const [heavy, setHeavy] = useState<ReturnType<typeof heavyModules> | null>(null)
   const now = slim ? len.slim : len.raw
   const over = now >= DRAFT_LIMIT
@@ -100,20 +102,35 @@ export function DraftLengthPanel({ doc, slim, setSlim, compact }: { doc: Doc; sl
 
   const split = async () => {
     setBusy(true)
-    // 要逐个模块编译、压缩，长文要一两秒：先让按钮显示处理中
-    await new Promise((r) => setTimeout(r, 30))
-    const r = splitDoc(doc)
-    setBusy(false)
-    if (r.oversize.length) return notify(`第 ${r.oversize.join('、')} 个模块单独就超过上限，拆不开；请先把它换成更短的模块`, 'error')
-    if (!confirm(`拆成 ${r.docs.length} 篇，另存为 ${r.docs.length} 个新项目（标题后加「（1/${r.docs.length}）」…），当前项目不变。\n\n之后在「项目」里逐篇打开、推送到草稿箱。继续吗？`)) return
-    setBusy(true)
+    let attempt = resume
+    const previous = attempt?.saved ?? 0
     try {
-      for (const d of r.docs) await api.saveProject(d)
-      window.dispatchEvent(new Event('projects-changed'))
-      notify(`已拆成 ${r.docs.length} 篇，另存为项目「${r.docs[0].title}」等；当前项目没有改动`)
-    } catch (e: any) {
-      notify(`拆分保存失败：${e.message}`, 'error')
+      if (!attempt) {
+        // Let the busy state paint before compiling and compressing each module.
+        await new Promise((r) => setTimeout(r, 30))
+        const r = splitDoc(doc)
+        if (r.oversize.length) return notify(`第 ${r.oversize.join('、')} 个模块单独就超过上限，拆不开；请先把它换成更短的模块`, 'error')
+        if (!confirm(`拆成 ${r.docs.length} 篇，另存为 ${r.docs.length} 个新项目（标题后加「（1/${r.docs.length}）」…），当前项目不变。\n\n之后在「项目」里逐篇打开、推送到草稿箱。继续吗？`)) return
+        attempt = { source: doc, docs: r.docs, saved: 0 }
+      }
+      // Keep the same ID when a save succeeded but its response was lost.
+      while (attempt.saved < attempt.docs.length) {
+        await api.saveProject(attempt.docs[attempt.saved])
+        attempt = { ...attempt, saved: attempt.saved + 1 }
+      }
+      const { docs } = attempt
+      setPending(null)
+      notify(`已拆成 ${docs.length} 篇，另存为项目「${docs[0].title}」等；当前项目没有改动`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (attempt) {
+        setPending(attempt)
+        notify(`已保存 ${attempt.saved} / ${attempt.docs.length} 篇，当前项目没有改动。可继续保存剩余篇章：${reason}`, 'error')
+      } else {
+        notify(`无法拆分文章：${reason}`, 'error')
+      }
     } finally {
+      if (attempt && attempt.saved > previous) window.dispatchEvent(new Event('projects-changed'))
       setBusy(false)
     }
   }
@@ -136,7 +153,7 @@ export function DraftLengthPanel({ doc, slim, setSlim, compact }: { doc: Doc; sl
           <li>复制到公众号后台粘贴不受这个限制（下面的「复制到剪贴板」）。</li>
           <li>
             按章节拆成几篇（至少 {parts} 篇），每篇单独推送：
-            <button className="link" disabled={busy} onClick={split} data-testid="split-doc">{busy ? '处理中…' : '拆开另存为项目'}</button>
+            <button className="link" disabled={busy} onClick={split} data-testid="split-doc">{busy ? '处理中…' : resume ? '继续保存剩余篇章' : '拆开另存为项目'}</button>
           </li>
           <li>
             换掉最占长度的模块：
