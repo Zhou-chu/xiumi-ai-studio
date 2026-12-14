@@ -61,3 +61,68 @@ it('includes adjoining whitespace in the undoable edit without applying the styl
   expect(holder.textContent).toBe('e chosen a')
   expect(holder.querySelector('span[style*="24px"]')?.textContent).toBe('chosen')
 })
+
+it('restores a collapsed caret at the start of the following paragraph', () => {
+  const { root } = fixture('<p>第一段</p><p><strong>第二段</strong></p>', '第二段')
+  const caret = restoreTextRange(root, 3, 0)
+  expect(caret.collapsed).toBe(true)
+  expect(caret.startContainer.textContent).toBe('第二段')
+  expect(caret.startOffset).toBe(0)
+})
+
+it('applies font family without clearing selected text size or styling its neighbor', () => {
+  const { root, range } = fixture('<p><font face="Georgia" size="4"><em style="font-size:20px">正文</em></font>未选</p>', '正文')
+  const clone = document.createElement('div')
+  clone.innerHTML = styledSelectionHtml(root, range, 'fontFamily', 'Arial, sans-serif') ?? ''
+  expect(clone.textContent).toBe('正文')
+  expect(clone.querySelector('font')?.getAttribute('face')).toBeNull()
+  expect(clone.querySelector('font')?.getAttribute('size')).toBe('4')
+  expect(clone.querySelector('em')?.style.fontSize).toBe('20px')
+  expect(clone.querySelector('span')?.style.fontFamily).toBe('Arial, sans-serif')
+  expect(root.textContent).toBe('正文未选')
+})
+
+it.each([
+  ['<p><a href="#">正文</a></p>', '正文', '正文'],
+  ['<p><span id="reference">正文</span></p>', '正文', '正文'],
+  ['<p><small>正文</small></p>', '正文', '正文'],
+  ['<p>one<code>sample</code>two</p>', 'one', 'two'],
+  ['<p>   </p>', '   ', '   '],
+])('keeps special markup and blank selections out of text formatting: %s', (html, first, last) => {
+  const { root, range } = fixture(html, first, last)
+  expect(textRangeWithinRegion(root, range)).toBe(false)
+  expect(styledSelectionHtml(root, range, 'fontSize', '24px')).toBeNull()
+})
+
+it('leaves a protected neighbor and the surrounding whitespace untouched', () => {
+  const { root, range } = fixture('<p><code>引用</code>  正文 下一段</p>', '  正文 下一段')
+  range.setStart(range.startContainer, 2)
+  range.setEnd(range.endContainer, 4)
+  expect(textRangeWithinRegion(root, range)).toBe(true)
+  expect(preserveAdjacentText(range, '<span>正文</span>')).toBeNull()
+  expect(root.textContent).toBe('引用  正文 下一段')
+})
+
+it('preserves single spaces between normal neighboring spans and the chosen text', () => {
+  const { range } = fixture('<p><strong>前文</strong> 正文 <em>后文</em></p>', ' 正文 ')
+  range.setStart(range.startContainer, 1)
+  range.setEnd(range.endContainer, 3)
+  const result = preserveAdjacentText(range, '<span>正文</span>')!
+  expect(result.range.toString()).toBe(' 正文 ')
+  const holder = document.createElement('div')
+  holder.innerHTML = result.html
+  expect(holder.textContent).toBe(' 正文 ')
+  expect(holder.querySelectorAll('span[style*="pre-wrap"]')).toHaveLength(2)
+})
+
+it('does not split the Unicode characters beside a formatted text run', () => {
+  const text = '🌱 正文 📷'
+  const { range } = fixture('<p>' + text + '</p>', text)
+  range.setStart(range.startContainer, 3)
+  range.setEnd(range.endContainer, 5)
+  const result = preserveAdjacentText(range, '<span>正文</span>')!
+  expect(result.range.toString()).toBe(text)
+  const holder = document.createElement('div')
+  holder.innerHTML = result.html
+  expect(holder.textContent).toBe(text)
+})

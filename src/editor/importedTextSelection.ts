@@ -80,7 +80,8 @@ export function restoreTextRange(root: HTMLElement, start: number, length: numbe
   }
   const range = doc.createRange()
   range.setStart(...point(start, false))
-  range.setEnd(...point(start + length, true))
+  if (length === 0) range.collapse(true)
+  else range.setEnd(...point(start + length, true))
   return range
 }
 
