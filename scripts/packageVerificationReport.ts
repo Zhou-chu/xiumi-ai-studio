@@ -2,8 +2,8 @@ const fixtureRoutes = new Set([
   '/api/app/info', '/api/app/quit',
   '/api/ai/status', '/api/settings/ai', '/api/settings/ai/test',
   '/api/import', '/api/templates', '/api/themes', '/api/assets', '/api/samples/load',
-  '/api/projects/verify-project', '/api/projects/verify-project/versions', '/api/projects/legacy-1',
-  '/api/wechat/draft', '/api/data/restore', '/api/data/migrate/preview', '/api/data/migrate/apply',
+  '/api/projects/verify-project', '/api/projects/verify-project/versions', '/api/projects/legacy-1', '/api/projects/verify-reused',
+  '/api/wechat/draft', '/api/data/backup', '/api/data/restore', '/api/data/migrate/preview', '/api/data/migrate/apply',
 ])
 
 /** The portable verifier talks only to its own loopback fixture on known routes. */

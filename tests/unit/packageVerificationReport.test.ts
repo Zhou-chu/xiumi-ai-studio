@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { portableApiUrl, verificationReportEntry } from '../../scripts/packageVerificationReport'
 
-it.each(['/api/app/info', '/api/projects/verify-project/versions', '/api/assets/photo_1/crop', '/api/data/restore/token_1/apply'])(
+it.each(['/api/app/info', '/api/data/backup', '/api/projects/verify-reused', '/api/projects/verify-project/versions', '/api/assets/photo_1/crop', '/api/data/restore/token_1/apply'])(
   'keeps the expected verification route on the selected loopback port (%s)',
   path => expect(portableApiUrl('http://127.0.0.1:5391', path).href).toBe('http://127.0.0.1:5391' + path),
 )

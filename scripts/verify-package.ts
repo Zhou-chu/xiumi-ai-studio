@@ -218,7 +218,12 @@ const doc = { id: 'verify-project', title: '验证项目', author: '', digest: '
 await check('保存项目与历史版本、模板、自定义主题', async () => {
   assert((await api(a.url, '/api/projects/verify-project', { method: 'PUT', json: doc })).status === 200, '保存项目失败')
   assert((await api(a.url, '/api/projects/verify-project/versions', { method: 'POST', json: { doc, label: '验证版本' } })).status === 200, '保存版本失败')
-  assert((await api(a.url, '/api/templates', { method: 'POST', json: { name: '验证模板', blocks: doc.blocks } })).status === 200, '保存模板失败')
+  assert(/^[\w-]+\.(?:jpg|png)$/.test(assetFile), '验收照片缺失')
+  const template = { name: '验证模板', themeId: doc.themeId, blocks: [
+    ...doc.blocks,
+    { id: 'photo', type: 'image', props: { image: { src: `/media/${assetFile}` }, caption: '旧照片' } },
+  ] }
+  assert((await api(a.url, '/api/templates', { method: 'POST', json: template })).status === 200, '保存模板失败')
   assert((await api(a.url, '/api/themes', { method: 'POST', json: { id: 'verify-theme', name: '验证主题' } })).status === 200, '保存主题失败')
 })
 await check('AI 设置：保存、密钥打码、测试连接（本地模拟服务）', async () => {
@@ -239,7 +244,7 @@ await check('公众号草稿箱：未确认被拒绝，未配置时给出中文�
 })
 let backupZip: Buffer = Buffer.alloc(0)
 await check('备份下载：zip 不含 AI 密钥', async () => {
-  const r = await fetch(a.url + '/api/data/backup')
+  const r = await fetch(portableApiUrl(a.url, '/api/data/backup'), { redirect: 'error', signal: AbortSignal.timeout(20_000) })
   backupZip = Buffer.from(await r.arrayBuffer())
   assert(r.headers.get('content-type')?.includes('zip') && backupZip.length > 1000, `HTTP ${r.status}`)
   assert(!backupZip.toString('latin1').includes(FAKE_KEY), '备份中出现了密钥')
@@ -274,6 +279,51 @@ await check('页面「退出」：进程结束、端口释放、运行记录清�
   assert(code === 0, `退出码 ${code}`)
   assert(!(await portOpen(PORT)), '端口仍被占用')
   assert(!existsSync(join(DATA, 'runtime.json')), 'runtime.json 未清除')
+})
+
+// 独立 LOCALAPPDATA：恢复到无历史数据的第二个档案，不接触本机档案。
+await check('干净档案恢复备份后可复用模板并保存换图后的新稿', async () => {
+  assert(backupZip.length > 0, '缺少验收备份')
+  const restoredLocal = join(BASE, '恢复 验收档案')
+  const clean = await start({ ...ENV, LOCALAPPDATA: restoredLocal })
+  try {
+    const info = await api(clean.url, '/api/app/info')
+    assert(info.data.dataDir === join(restoredLocal, 'Xiora AI Studio'), '恢复档案未隔离')
+    assert((await api(clean.url, '/api/templates')).data.length === 0, '验收档案不是空白')
+    assert((await api(clean.url, '/api/projects/verify-project')).status === 404, '恢复前已存在项目')
+    const up = await upload(clean.url, '/api/data/restore', 'file', '备份.zip', backupZip, 'application/zip')
+    assert(up.status === 200 && up.data.token && up.data.plan.counts.templates.add === 1, '缺少待恢复模板')
+    assert((await api(clean.url, '/api/templates')).data.length === 0, '预览已提前改写档案')
+    const applied = await api(clean.url, `/api/data/restore/${up.data.token}/apply`, { method: 'POST', json: {} })
+    assert(applied.status === 200 && applied.data.copied > 0, '恢复失败')
+    const histories = await api(clean.url, '/api/projects/verify-project/versions')
+    assert(histories.status === 200 && histories.data.length === 1, '恢复后没有原稿历史')
+    const templates = await api(clean.url, '/api/templates')
+    const template = templates.data.find((value: { name?: string }) => value.name === '验证模板')
+    assert(template?.blocks?.[1]?.props?.image?.src === `/media/${assetFile}`, '恢复模板没有引用原图')
+    const restoredPhoto = await fetch(new URL(`/media/${assetFile}`, clean.url), { redirect: 'error', signal: AbortSignal.timeout(5_000) })
+    assert(restoredPhoto.ok && restoredPhoto.headers.get('content-type')?.startsWith('image/'), '恢复原图不可用')
+    assert((await restoredPhoto.arrayBuffer()).byteLength > 0, '恢复原图为空')
+
+    const png = await sharp({ create: { width: 96, height: 64, channels: 3, background: '#364f6b' } }).png().toBuffer()
+    const uploaded = await upload(clean.url, '/api/assets', 'files', '新活动照片.png', png, 'image/png')
+    const replacement = uploaded.data?.[0]
+    assert(uploaded.status === 200 && /^[\w-]+\.(?:jpg|png)$/.test(replacement?.file ?? '') && replacement.file !== assetFile, '替换照片上传失败')
+    const reused = { ...doc, id: 'verify-reused', title: '新活动稿', themeId: template.themeId, blocks: [
+      { ...template.blocks[0], props: { ...template.blocks[0].props, content: '新活动正文' } },
+      { ...template.blocks[1], props: { ...template.blocks[1].props, image: { src: `/media/${replacement.file}` }, caption: '新活动照' } },
+    ] }
+    assert((await api(clean.url, '/api/projects/verify-reused', { method: 'PUT', json: reused })).status === 200, '复用后的新稿未保存')
+    const saved = await api(clean.url, '/api/projects/verify-reused')
+    assert(saved.data.title === reused.title && saved.data.themeId === doc.themeId
+      && JSON.stringify(saved.data.blocks[0].props.content).includes('新活动正文')
+      && saved.data.blocks[1].props.image.src === `/media/${replacement.file}`, '重新打开的新稿缺少文案、主题或替换图片')
+    assert((await api(clean.url, '/api/projects/verify-project')).data.title === doc.title, '复用模板修改了原稿')
+    return '第二档案恢复原稿、历史和模板；原稿未改，新稿换文换图后重开通过'
+  } finally {
+    await api(clean.url, '/api/app/quit', { method: 'POST', json: {} })
+    assert((await timeout(clean.exit, 10_000, '恢复档案实例未退出')) === 0, '恢复档案实例退出失败')
+  }
 })
 
 // ---------- 重启 ----------
