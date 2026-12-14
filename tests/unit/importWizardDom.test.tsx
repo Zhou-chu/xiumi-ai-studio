@@ -229,3 +229,54 @@ it.each([
  expect(host.textContent).toContain('图片 1 张')
  expect(host.querySelector('[data-testid="generate"]')?.hasAttribute('disabled')).toBe(false)
 })
+
+it.each([
+ ['后来记下的正文', '后来记下的正文\nhttps://example.invalid/article'],
+ ['', 'https://example.invalid/article'],
+])('does not reapply a stale clipboard selection after editing the draft (%j)', async (edited, expected) => {
+ await render({ initialText: '原稿正文' })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ field.setSelectionRange(0, 2)
+ const event = new Event('paste', { bubbles: true, cancelable: true })
+ Object.defineProperty(event, 'clipboardData', {
+  value: { getData: (format: string) => format === 'text/plain' ? 'https://example.invalid/article' : '' },
+ })
+ await act(async () => { field.dispatchEvent(event) })
+ expect(event.defaultPrevented).toBe(true)
+ await input('[data-testid="import-text"]', edited)
+ await click('[data-testid="intake-text"]')
+ expect(field.value).toBe(expected)
+ expect(host.querySelector('[data-testid="intake"]')).toBeNull()
+ expect(api.importFile).not.toHaveBeenCalled()
+})
+
+it('adds a supported dropped photo without treating an unsupported file as a document', async () => {
+ const photo = new File(['synthetic photo'], '纪实照片.png', { type: 'image/png' })
+ const unsupported = new File(['synthetic list'], '名单.csv')
+ vi.mocked(api.uploadAssets).mockResolvedValue([asset])
+ await render({ initialText: text })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ await act(async () => { expect(fileDrag(field, 'drop', [unsupported, photo]).defaultPrevented).toBe(true) })
+ await flush()
+ expect(field.value).toBe(text)
+ expect(api.importFile).not.toHaveBeenCalled()
+ expect(api.uploadAssets).toHaveBeenCalledExactlyOnceWith([photo])
+ expect(host.textContent).toContain('图片 1 张')
+ expect(useStore.getState().toast?.text).toContain('名单.csv')
+})
+
+it('retains pending draft and existing photos when the asset service rejects a photo-only drop', async () => {
+ vi.mocked(api.uploadAssets).mockRejectedValueOnce('素材暂不可用')
+ await render({ initialText: text, initialImages: [asset] })
+ const field = host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')!
+ const changed = vi.fn()
+ window.addEventListener('assets-changed', changed)
+ try {
+  await act(async () => { fileDrag(field, 'drop', [new File(['synthetic photo'], '场地.png', { type: 'image/png' })]) })
+  await flush()
+  expect(field.value).toBe(text)
+  expect(host.textContent).toContain('图片 1 张')
+  expect(changed).not.toHaveBeenCalled()
+  expect(useStore.getState().toast?.text).toContain('素材暂不可用')
+ } finally { window.removeEventListener('assets-changed', changed) }
+})
