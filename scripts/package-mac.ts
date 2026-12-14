@@ -12,7 +12,6 @@
 //   Contents/Resources/app/            服务端、前端、样例、许可，以及 macOS 版 sharp 原生库
 //
 // 没有 Apple 开发者签名：第一次打开要在“系统设置 → 隐私与安全性”里点“仍要打开”（使用说明里写明）。
-import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -21,6 +20,8 @@ import { Zip, ZipDeflate } from 'fflate'
 import sharp from 'sharp'
 import { copyRuntimeDependencies } from './runtimeDependencies'
 import { readTar } from './packageMacTar'
+
+import { runPackagingPnpm } from './packageManager'
 
 const ROOT = join(import.meta.dirname, '..')
 const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
@@ -47,7 +48,7 @@ const step = (msg: string) => console.log(`\n▶ ${msg}`)
 
 if (!process.argv.includes('--reuse') || !existsSync(join(WIN_APP, 'server.cjs'))) {
   step('生成平台无关的程序文件（pnpm package:win）')
-  execSync('pnpm package:win', { cwd: ROOT, stdio: 'inherit' })
+  runPackagingPnpm(['run', 'package:win'], { cwd: ROOT, stdio: 'inherit' })
 }
 
 rmSync(OUT, { recursive: true, force: true })

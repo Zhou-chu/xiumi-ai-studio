@@ -6,7 +6,7 @@
 // 产物：release/Xiora-AI-Studio-<版本>-Setup.exe
 // 安装程序本身也是 Node 单文件应用（SEA）：入口 packaging/installer/main.ts，便携版 zip 作为 SEA 资源内嵌；
 // 子系统改为 Windows 图形界面，运行时没有控制台窗口，界面用系统对话框。
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -15,6 +15,8 @@ import { build } from 'esbuild'
 import { unzipSync } from 'fflate'
 import { rcedit } from 'rcedit'
 import sharp from 'sharp'
+
+import { runPackagingPnpm } from './packageManager'
 
 const require = createRequire(import.meta.url)
 const ROOT = join(import.meta.dirname, '..')
@@ -36,7 +38,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64') {
 
 if (!process.argv.includes('--reuse') || !existsSync(PORTABLE_ZIP)) {
   step('生成便携版（pnpm package:win）')
-  execSync('pnpm package:win', { cwd: ROOT, stdio: 'inherit' })
+  runPackagingPnpm(['run', 'package:win'], { cwd: ROOT, stdio: 'inherit' })
 }
 if (!existsSync(PORTABLE_ZIP)) throw new Error(`找不到便携版：${PORTABLE_ZIP}`)
 

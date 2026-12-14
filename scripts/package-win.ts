@@ -25,6 +25,8 @@ import { copyDir } from './fsutil'
 import { copyRuntimeDependencies } from './runtimeDependencies'
 import { planWindowsZip, writeWindowsZip } from './windowsZip'
 
+import { runPackagingPnpm } from './packageManager'
+
 const require = createRequire(import.meta.url)
 const ROOT = join(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
@@ -54,7 +56,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64') {
 
 // ---------- 1. 前端 ----------
 step('构建前端（vite build）')
-execSync('pnpm build', { cwd: ROOT, stdio: 'inherit' })
+runPackagingPnpm(['run', 'build'], { cwd: ROOT, stdio: 'inherit' })
 
 rmSync(OUT, { recursive: true, force: true })
 rmSync(`${OUT}.zip`, { force: true })
@@ -197,7 +199,7 @@ await inject(EXE, 'NODE_SEA_BLOB', readFileSync(join(WORK, 'sea-prep.blob')), { 
 // ---------- 7. 许可 ----------
 step('收集第三方许可')
 type LicenseEntry = { name: string; versions: string[]; paths: string[]; license: string; homepage?: string }
-const licenses = JSON.parse(execSync('pnpm licenses list --prod --json', { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })) as Record<string, LicenseEntry[]>
+const licenses = JSON.parse(String(runPackagingPnpm(['licenses', 'list', '--prod', '--json'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))) as Record<string, LicenseEntry[]>
 const entries = Object.values(licenses).flat().sort((a, b) => a.name.localeCompare(b.name))
 const parts = [`Xiora AI Studio ${VERSION} 随附的第三方软件许可（${entries.length} 个生产依赖；Node.js 运行时见 Node.js-LICENSE.txt）\n`]
 for (const e of entries) {
