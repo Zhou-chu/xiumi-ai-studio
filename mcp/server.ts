@@ -273,35 +273,44 @@ export async function dispatchRpc(msg: unknown) {
 }
 
 // ---------------------------------------------------------------- 传输层
-// The MCP request handler also runs independently of either CLI transport.
+/** Build the same loopback HTTP transport used by the CLI, without binding a port. */
+export function createMcpHttpServer(token?: string) {
+  const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+  return createServer(async (req, res) => {
+    const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)) }
+    if (!LOOPBACK.test(String(req.headers.host ?? ''))) return send(403, { error: '只允许本机访问' })
+    if (req.headers.origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(req.headers.origin))) return send(403, { error: '拒绝来自其他网站的请求' })
+    if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: '缺少或错误的 Bearer token' })
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (req.method === 'GET' && url.pathname === '/tools') return send(200, tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.schema })))
+    if (req.method !== 'POST') return send(404, { error: '未知接口。可用：GET /tools、POST /call/<工具名>、POST /mcp' })
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const c of req) { size += c.length; if (size > 5_000_000) return send(413, { error: '请求太大' }); chunks.push(c as Buffer) }
+    let body: any
+    try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {} } catch { return send(400, { error: 'JSON 无法解析' }) }
+    if (url.pathname === '/mcp') {
+      const out = await dispatchRpc(body)
+      if (out === null || (Array.isArray(out) && !out.length)) { res.writeHead(202); return res.end() }
+      return send(200, out)
+    }
+    const m = /^\/call\/([\w]+)$/.exec(url.pathname)
+    if (m) { const r = await toolResult(m[1], body); return send(r.isError ? 400 : 200, r) }
+    return send(404, { error: '未知接口' })
+  })
+}
+
 function runCli() {
   const httpIndex = process.argv.indexOf('--http')
   if (httpIndex >= 0) {
-    const port = Number(process.argv[httpIndex + 1]) || 5175
-    const token = process.env.XIUMI_MCP_TOKEN
-    const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
-    createServer(async (req, res) => {
-      const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)) }
-      if (!LOOPBACK.test(String(req.headers.host ?? ''))) return send(403, { error: '只允许本机访问' })
-      if (req.headers.origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(req.headers.origin))) return send(403, { error: '拒绝来自其他网站的请求' })
-      if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: '缺少或错误的 Bearer token' })
-      const url = new URL(req.url ?? '/', 'http://localhost')
-      if (req.method === 'GET' && url.pathname === '/tools') return send(200, tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.schema })))
-      if (req.method !== 'POST') return send(404, { error: '未知接口。可用：GET /tools、POST /call/<工具名>、POST /mcp' })
-      const chunks: Buffer[] = []
-      let size = 0
-      for await (const c of req) { size += c.length; if (size > 5_000_000) return send(413, { error: '请求太大' }); chunks.push(c as Buffer) }
-      let body: any
-      try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {} } catch { return send(400, { error: 'JSON 无法解析' }) }
-      if (url.pathname === '/mcp') {
-        const out = await dispatchRpc(body)
-        if (out === null || (Array.isArray(out) && !out.length)) { res.writeHead(202); return res.end() }
-        return send(200, out)
-      }
-      const m = /^\/call\/([\w]+)$/.exec(url.pathname)
-      if (m) { const r = await toolResult(m[1], body); return send(r.isError ? 400 : 200, r) }
-      return send(404, { error: '未知接口' })
-    }).listen(port, '127.0.0.1', () => console.error(`Xiora MCP（HTTP）已在 http://127.0.0.1:${port} 监听：POST /mcp · POST /call/<工具> · GET /tools`))
+    const arg = process.argv[httpIndex + 1]
+    const port = arg === '0' ? 0 : Number(arg) || 5175
+    const listener = createMcpHttpServer(process.env.XIUMI_MCP_TOKEN)
+    listener.listen(port, '127.0.0.1', () => {
+      const address = listener.address()
+      const actual = address && typeof address !== 'string' ? address.port : port
+      console.error(`Xiora MCP（HTTP）已在 http://127.0.0.1:${actual} 监听：POST /mcp · POST /call/<工具> · GET /tools`)
+    })
   } else {
     let buf = ''
     process.stdin.setEncoding('utf8')

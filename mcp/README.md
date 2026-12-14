@@ -59,6 +59,7 @@ args = ["--dir", "E:/claude_code/xiumi-ai-studio", "mcp"]
 ```
 
 **豆包等不支持本地 MCP 的 Agent**：运行 `pnpm mcp --http 5175`，让它用 `POST http://127.0.0.1:5175/call/<工具名>` 调用，工具和参数见 `GET /tools`。
+ 本地并行调试时可用 `pnpm mcp --http 0`，由系统分配空闲端口；以启动日志的地址为准。
 
 ## 工具
 
