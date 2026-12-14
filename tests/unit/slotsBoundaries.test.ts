@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
-import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, skeleton, isPhotoSlot, fitOf } from '../../src/core/slots'
+import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, skeleton, isPhotoSlot, fitOf, setSlotColor, slotColors, setSlotAlign, slotTypos, removeImage } from '../../src/core/slots'
 const parse=(s:string)=>new JSDOM(s).window.document
 afterEach(()=>vi.unstubAllGlobals())
 describe('slot DOM edge cases',()=>{
@@ -107,5 +107,75 @@ describe('cleaning up unused template photo slots', () => {
     expect(result.querySelector('p')?.textContent).toBe('Part II')
     expect(result.querySelector('section')).toBeNull()
     expect(result.querySelector('figure img')?.getAttribute('src')).toBe('/media/keep.jpg')
+  })
+})
+
+describe('editing imported typography without changing neighboring content', () => {
+  it('replaces nested legacy text paint and resets only the chosen slot', () => {
+    const html = '<section><p id="target" style="color:#111111;padding:2px"><font color="#222222">活动纪要</font><span style="-webkit-text-fill-color:#333333">正文</span></p><p id="other" style="color:#444444">相邻段落</p></section>'
+    expect(slotColors(html, parse)).toEqual({ t0: '#222222', t1: '#444444' })
+    const replaced = setSlotColor(html, 't0', '#aabbcc', parse)
+    expect(slotColors(replaced, parse)).toEqual({ t0: '#aabbcc', t1: '#444444' })
+    expect(parse(replaced).querySelector('#target')?.getAttribute('style')).toContain('padding:2px')
+    expect(parse(replaced).querySelector('font')?.hasAttribute('color')).toBe(false)
+    expect(replaced).not.toContain('-webkit-text-fill-color')
+    const reset = setSlotColor(replaced, 't0', null, parse)
+    expect(slotColors(reset, parse)).toEqual({ t0: null, t1: '#444444' })
+    expect(parse(reset).querySelector('#target')?.textContent).toBe('活动纪要正文')
+  })
+
+  it('uses SVG fill on SVG lettering but leaves its shape and ordinary article copy unchanged', () => {
+    const html = '<svg><rect fill="#111111"></rect><text fill="#222222"><tspan style="fill:#333333">第一章简介</tspan></text></svg><p>文章其他段落</p>'
+    expect(slotColors(html, parse)).toEqual({ t0: '#333333', t1: null })
+    const edited = setSlotColor(html, 't0', '#abcdef', parse)
+    expect(slotColors(edited, parse)).toEqual({ t0: '#abcdef', t1: null })
+    const dom = parse(edited)
+    expect(dom.querySelector('rect')?.getAttribute('fill')).toBe('#111111')
+    expect(dom.querySelector('text')?.getAttribute('style')).toContain('fill: #abcdef')
+    expect(dom.querySelector('tspan')?.hasAttribute('style')).toBe(false)
+    expect(slotColors(setSlotColor(edited, 't0', null, parse), parse)).toEqual({ t0: null, t1: null })
+  })
+
+  it('wraps loose text without moving its image sibling, and refuses resets or edits without a text target', () => {
+    vi.stubGlobal('DOMParser', new JSDOM('').window.DOMParser)
+    const html = '活动照片<img src="/media/one.jpg"><p>其他内容</p>'
+    expect(setSlotColor(html, 't0', null)).toBe(html)
+    expect(setSlotColor(html, 'i0', '#abcdef')).toBe(html)
+    expect(setSlotColor(html, 't0', 'not a color')).toBe(html)
+    const painted = setSlotColor(html, 't0', '#abcdef')
+    const doc = parse(painted)
+    expect(doc.querySelector('body > span')?.textContent).toBe('活动照片')
+    expect(doc.querySelector('body > span + img')?.getAttribute('src')).toBe('/media/one.jpg')
+    expect(slotColors(painted, parse)).toEqual({ t0: '#abcdef', t1: null })
+  })
+
+  it.each([
+    ['left', '0', 'auto'], ['center', 'auto', 'auto'],
+    ['right', 'auto', '0'], ['justify', '0', 'auto'],
+  ] as const)('positions a lone fixed-width title for %s without affecting another article section', (align, left, right) => {
+    const html = '<article><header><p style="width:180px">活动标题</p></header><footer>原有页脚</footer></article>'
+    const out = setSlotAlign(html, 't0', align, parse)
+    const doc = parse(out)
+    const title = doc.querySelector('header > p') as HTMLElement
+    expect(title.style.marginLeft).toBe(left === '0' ? '0px' : left)
+    expect(title.style.marginRight).toBe(right === '0' ? '0px' : right)
+    expect(slotAligns(out, parse).t0.align).toBe(align)
+    expect(doc.querySelector('footer')?.hasAttribute('style')).toBe(false)
+  })
+
+  it('reads fixed CSS line spacing and respects asymmetric margins in editable text', () => {
+    const html = '<p style="font-size:20px;line-height:30px;margin:8px 12px 16px 24px;letter-spacing:normal">第一段正文</p><p style="line-height:24px;letter-spacing:0.5px">第二段正文</p>'
+    expect(slotTypos(html, parse)).toMatchObject({
+      t0: {size:20,lineHeight:1.5,paraSpacing:16,sideMargin:null,letterSpacing:0},
+      t1: {size:null,lineHeight:1.5,letterSpacing:0.5},
+    })
+  })
+
+  it('removes a decorative sticker alone, keeping the caption and neighboring photo', () => {
+    const html = '<article><figure><img src="/media/badge.gif"><figcaption>活动说明</figcaption></figure><img src="/media/photo.jpg"></article>'
+    expect(removeImage(html, 4, parse)).toBe(html)
+    const result = parse(removeImage(html, 0, parse))
+    expect(result.querySelector('figcaption')?.textContent).toBe('活动说明')
+    expect([...result.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual(['/media/photo.jpg'])
   })
 })
