@@ -12,7 +12,7 @@
 //   app/licenses/         Node.js 与全部生产依赖的许可文本
 //
 // 需要：Windows x64、已执行 pnpm install。首次运行会下载 Node.js 运行时到 .cache/（之后离线可用）。
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -26,6 +26,7 @@ import { copyRuntimeDependencies } from './runtimeDependencies'
 import { planWindowsZip, writeWindowsZip } from './windowsZip'
 
 import { runPackagingPnpm } from './packageManager'
+import { windowsBuildRevision } from './windowsBuildRevision'
 
 const require = createRequire(import.meta.url)
 const ROOT = join(import.meta.dirname, '..')
@@ -211,12 +212,7 @@ for (const e of entries) {
 writeFileSync(join(APP, 'licenses', 'THIRD_PARTY_LICENSES.txt'), parts.join(''))
 console.log(`  ${entries.length} 个包`)
 
-let commit = 'unknown'
-try {
-  commit = execSync('git rev-parse --short HEAD', { cwd: ROOT, encoding: 'utf8' }).trim() + (execSync('git status --porcelain', { cwd: ROOT, encoding: 'utf8' }).trim() ? '+未提交改动' : '')
-} catch {
-  /* 不在 Git 仓库中 */
-}
+const commit = windowsBuildRevision(ROOT)
 writeFileSync(join(APP, 'version.json'), JSON.stringify({ version: VERSION, node: NODE_VERSION, sharp: JSON.parse(readFileSync(join(APP, 'node_modules', 'sharp', 'package.json'), 'utf8')).version, commit, builtAt: new Date().toISOString() }, null, 2))
 
 // ---------- 8. zip ----------
