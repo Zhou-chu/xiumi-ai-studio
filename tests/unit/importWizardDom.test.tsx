@@ -280,3 +280,66 @@ it('retains pending draft and existing photos when the asset service rejects a p
   expect(useStore.getState().toast?.text).toContain('素材暂不可用')
  } finally { window.removeEventListener('assets-changed', changed) }
 })
+
+async function renderTemplateVariants(templates: Awaited<ReturnType<typeof api.templates>>) {
+ vi.mocked(api.templates).mockResolvedValue(templates)
+ await render({ initialText: '# 活动纪要\n## 开场\n第一段正文。\n## 总结\n第二段正文。', initialTemplates: templates.map(t => t.id) })
+ await click('[data-testid="generate"]')
+ if (host.querySelector('tr.missing')) {
+   await fillMissingFromBuiltins()
+   await click('[data-testid="plan-continue"]')
+ }
+ await click('[data-testid="tune-open"]')
+}
+const templateWithBody = (id: string, name: string) => {
+ const heading = createBlock('heading')
+ const body = createBlock('paragraph')
+ return { id, name, createdAt: 1, blocks: [heading, body], roles: { [heading.id]: 'h1', [body.id]: 'body' } as const }
+}
+const tuningModules = () => [...host.querySelectorAll<HTMLSelectElement>('[data-testid="tune-module"]')]
+const tuningRowsFor = (value: string) => tuningModules().filter(select => select.value === value)
+const nextButton = (select: HTMLSelectElement) => select.closest('li')!.querySelector<HTMLButtonElement>('[data-testid="tune-next"]')!
+
+it('replaces repeated roles together, preserves locked modules on shuffle, then resumes after unlock', async () => {
+ await renderTemplateVariants([templateWithBody('a', '简明模板'), templateWithBody('b', '报道模板')])
+ const repeated = tuningModules().find(select => tuningRowsFor(select.value).length > 1 && !nextButton(select).disabled)!
+ expect(repeated).toBeTruthy()
+ const before = repeated.value
+ const sameRole = tuningRowsFor(before)
+ const rowIndexes = sameRole.map(select => tuningModules().indexOf(select))
+ await act(async () => nextButton(repeated).click())
+ await flush()
+ const values = () => rowIndexes.map(index => tuningModules()[index].value)
+ const selected = values()[0]
+ expect(selected).not.toBe(before)
+ expect(values()).toEqual(rowIndexes.map(() => selected))
+ const lock = () => tuningModules()[rowIndexes[0]].closest('li')!.querySelector<HTMLButtonElement>('[data-testid="tune-lock"]')!
+ await act(async () => lock().click())
+ expect(lock().getAttribute('aria-pressed')).toBe('true')
+ expect(rowIndexes.every(index => tuningModules()[index].disabled)).toBe(true)
+ await click('[data-testid="tune-shuffle"]')
+ expect(values()).toEqual(rowIndexes.map(() => selected))
+ await act(async () => lock().click())
+ expect(lock().getAttribute('aria-pressed')).toBe('false')
+ await click('[data-testid="tune-shuffle"]')
+ expect(values().every(value => value !== selected)).toBe(true)
+})
+
+it('allows switching a role to a built-in and handles a shuffle with nothing changeable', async () => {
+ await renderTemplateVariants([templateWithBody('a', '简明模板')])
+ await click('[data-testid="tune-shuffle"]')
+ expect(useStore.getState().toast?.text).toContain('没有可换的模块')
+ const select = tuningModules().find(select => [...select.options].some(option => option.value === 'builtin'))!
+ expect(select).toBeTruthy()
+ const prior = select.value
+ const slot = tuningModules().indexOf(select)
+ await act(async () => {
+   select.value = 'builtin'
+   select.dispatchEvent(new Event('change', { bubbles: true }))
+ })
+ await flush()
+ expect(tuningModules()[slot].value).toMatch(/^b:/)
+ expect(tuningModules()[slot].value).not.toBe(prior)
+ await click('[data-testid="tune-open"]')
+ expect(host.querySelector('[data-testid="block-tuner"]')).toBeNull()
+})
