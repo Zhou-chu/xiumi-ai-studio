@@ -94,3 +94,65 @@ it.each([
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it.each([
+  ['null source index', null, {}, {}],
+  ['array source index', [{ file: 'photo.png' }], {}, {}],
+  ['mixed index entries', { good: { file: 'photo.png' }, missing: { file: 'missing.png' }, broken: { file: 1 } }, {}, { good: { file: 'photo.png' } }],
+  ['unreadable destination index', { good: { file: 'photo.png' } }, null, null],
+] as const)('keeps projects and image files recoverable with %s', async (_name, sourceIndex, targetIndex, expected) => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-legacy-index-'))
+  const source = join(root, 'legacy')
+  const target = join(root, 'current')
+  const put = async (file: string, value: string) => {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, value)
+  }
+  try {
+    await put(join(source, 'projects', 'notes.json'), JSON.stringify({ id: 'notes', title: '活动文稿', blocks: [] }))
+    await put(join(source, 'assets', 'photo.png'), 'synthetic image bytes')
+    await put(join(source, 'assets', '_index.json'), JSON.stringify(sourceIndex))
+    const destinationIndex = join(target, 'assets', '_index.json')
+    await put(destinationIndex, JSON.stringify(targetIndex))
+    const { planMerge, applyMerge } = await import('../../server/dataTools')
+    const plan = await planMerge(source, null, target)
+    expect(plan.counts).toMatchObject({ projects: { add: 1, skip: 0 }, assets: { add: 1, skip: 0 } })
+    expect(await applyMerge(plan)).toEqual({ copied: 2, skipped: 0, aiAdded: 0, envCopied: false })
+    expect(JSON.parse(await readFile(join(target, 'projects', 'notes.json'), 'utf8')).title).toBe('活动文稿')
+    await expect(readFile(join(target, 'assets', 'photo.png'), 'utf8')).resolves.toBe('synthetic image bytes')
+    expect(JSON.parse(await readFile(destinationIndex, 'utf8'))).toEqual(expected)
+    await expect(readFile(join(source, 'assets', '_index.json'), 'utf8')).resolves.toBe(JSON.stringify(sourceIndex))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('rechecks same-name local files created after preview and fills only missing index entries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-late-legacy-'))
+  const source = join(root, 'legacy')
+  const target = join(root, 'current')
+  const env = join(source, '.env')
+  const put = async (file: string, value: string) => {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, value)
+  }
+  try {
+    await put(join(source, 'assets', 'photo.png'), 'legacy copy')
+    await put(join(source, 'assets', '_index.json'), JSON.stringify({ same: { file: 'photo.png', label: '旧标题' }, recovered: { file: 'photo.png' } }))
+    await put(env, 'XIUMI_FIXTURE=legacy\n')
+    const { planMerge, applyMerge } = await import('../../server/dataTools')
+    const plan = await planMerge(source, env, target)
+    expect(plan.env?.action).toBe('copy')
+    await put(join(target, '.env'), 'XIUMI_FIXTURE=current\n')
+    await put(join(target, 'assets', 'photo.png'), 'current copy')
+    await put(join(target, 'assets', '_index.json'), JSON.stringify({ same: { file: 'photo.png', label: '我的标题' } }))
+    expect(await applyMerge(plan)).toEqual({ copied: 0, skipped: 1, aiAdded: 0, envCopied: false })
+    await expect(readFile(join(target, '.env'), 'utf8')).resolves.toBe('XIUMI_FIXTURE=current\n')
+    await expect(readFile(join(target, 'assets', 'photo.png'), 'utf8')).resolves.toBe('current copy')
+    expect(JSON.parse(await readFile(join(target, 'assets', '_index.json'), 'utf8'))).toEqual({
+      same: { file: 'photo.png', label: '我的标题' }, recovered: { file: 'photo.png' },
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

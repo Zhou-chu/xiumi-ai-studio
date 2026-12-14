@@ -158,19 +158,22 @@ export async function applyMerge(plan: MergePlan): Promise<MergeResult> {
     }
   }
   // 素材索引：补上新复制的图片，以及目标里有文件、但索引里缺的条目
-  const srcIndex = await readJson<Record<string, { file?: string }>>(join(source, ASSET_INDEX), {})
-  if (Object.keys(srcIndex).length) {
+  const srcIndex = await readJson<unknown>(join(source, ASSET_INDEX), {})
+  if (isRecord(srcIndex) && Object.keys(srcIndex).length) {
     await mkdir(join(target, 'assets'), { recursive: true })
-    await mutateJson<Record<string, unknown>>(join(target, ASSET_INDEX), {}, async dstIndex => {
-    let changed = false
-    for (const [id, a] of Object.entries(srcIndex)) {
-      if (dstIndex[id] || !a?.file || !/^[\w-]+\.(?:jpg|png)$/.test(a.file)) continue
-      if (addedAssets.has(a.file) || existsSync(join(target, 'assets', a.file))) {
-        dstIndex[id] = a
-        changed = true
+    await mutateJson<unknown>(join(target, ASSET_INDEX), {}, dstIndex => {
+      // 不让可选索引损坏中断文稿恢复，也不改写无法识别的本地索引。
+      if (!isRecord(dstIndex)) return false
+      let changed = false
+      for (const [id, entry] of Object.entries(srcIndex)) {
+        if (id in dstIndex || !isRecord(entry) || typeof entry.file !== 'string' || !/^[\w-]+\.(?:jpg|png)$/.test(entry.file)) continue
+        const file = entry.file
+        if (addedAssets.has(file) || existsSync(join(target, 'assets', file))) {
+          dstIndex[id] = entry
+          changed = true
+        }
       }
-    }
-    return changed
+      return changed
     })
   }
   // AI 设置：按 id 补充没有的配置，不改动已有配置和当前选用的模型
