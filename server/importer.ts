@@ -30,7 +30,7 @@ export function htmlToMarkdown(html: string): string {
     }
     const imgs = [...inner.matchAll(/<img[^>]*src="([^"]+)"[^>]*>/gi)].map((x) => `![](${x[1]})`)
     const text = strip(inner)
-    if (tag.startsWith('h')) out.push(`${'#'.repeat(Math.min(Number(tag[1]), 2))} ${text}`)
+    if (tag.startsWith('h')) out.push(`${'#'.repeat(Math.min(Number(tag[1]), 4))} ${text}`)
     else if (tag === 'li') out.push(`- ${text}`)
     else if (text) out.push(text)
     out.push(...imgs)
@@ -97,8 +97,14 @@ export async function importFile(buf: Buffer, name: string): Promise<{ text: str
       throw resourceError
     }
     let md = htmlToMarkdown(value)
-    // Word 没有一级标题时，把第一段当作标题
-    if (!/^# /m.test(md)) md = md.replace(/^(?!!\[)(.+)$/m, '# $1')
+    if (!/^# /m.test(md)) {
+      const firstText = /^(?!!\[)(.+)$/m.exec(md)
+      if (firstText && /^(?:#{2,4} |[-*+] |\|)/.test(firstText[1])) {
+        // A heading, list or table is content, not a fallback title.
+        const title = name.split(/[/\\]/).at(-1)?.replace(/\.docx$/i, '').replace(/\s+/g, ' ').trim()
+        md = `# ${title || '未命名推文'}\n\n${md}`
+      } else if (firstText) md = md.replace(/^(?!!\[)(.+)$/m, '# $1')
+    }
     return { text: md, assets }
   }
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
