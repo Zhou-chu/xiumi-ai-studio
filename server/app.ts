@@ -1,6 +1,6 @@
 import { createUploadGate } from './uploadGate'
 import { importArticleImages } from './articleImages'
-import { spawn } from 'node:child_process'
+import { requestSystemOpen } from './systemOpen'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -129,11 +129,8 @@ export function createApp(opts: AppOptions = {}) {
       if (!existsSync(path)) await writeFile(path, ENV_TEMPLATE, { encoding: 'utf8', flag: 'wx' }).catch(() => {})
     } else throw Object.assign(new Error('未知的目标'), { status: 400 })
     await mkdir(target === 'env' ? DATA : path, { recursive: true })
-    // macOS：访达打开文件夹，“文本编辑”打开配置文件
-    if (process.platform === 'darwin') spawn('open', target === 'env' ? ['-e', path] : [path], { detached: true, stdio: 'ignore' }).unref()
-    else if (process.platform === 'win32') spawn(target === 'env' ? 'notepad.exe' : 'explorer.exe', [path], { detached: true, stdio: 'ignore' }).unref()
-    else return res.json({ opened: false, path })
-    res.json({ opened: true, path })
+    const opened = await requestSystemOpen(target === 'env' ? 'text' : 'folder', path)
+    res.json({ opened, path })
   }))
   app.post('/api/app/quit', (_req, res) => {
     if (!opts.onQuit) return res.status(404).json({ error: '源码运行时请在终端按 Ctrl+C 关闭' })

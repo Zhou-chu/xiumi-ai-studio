@@ -1,6 +1,6 @@
 // 打包版入口（Xiora AI Studio.exe 加载 app/server.cjs 后运行这里）。
 // 负责：日志、单实例、端口选择、打开浏览器、退出与残留清理。所有提示都是中文，窗口就是“运行中”的标志。
-import { spawn } from 'node:child_process'
+import { requestSystemOpen } from './systemOpen'
 import { accessSync, constants, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { join } from 'node:path'
@@ -72,10 +72,7 @@ export async function listenOnFreePort(server: Server, ports: number[]): Promise
 
 export function openBrowser(url: string) {
   if (process.env.XIUMI_NO_BROWSER === '1') return
-  // rundll32 / open 交给系统默认浏览器打开，不经过命令行解析，URL 不会被拆开
-  if (process.platform === 'darwin') spawn('open', [url], { detached: true, stdio: 'ignore' }).unref()
-  else if (process.platform === 'win32') spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
-  else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+  void requestSystemOpen('browser', url)
 }
 
 function preferredPorts(): number[] {
@@ -86,14 +83,14 @@ function preferredPorts(): number[] {
 const line = '─'.repeat(52)
 
 /** 出错时保持窗口打开，让用户看清提示 */
-function waitAndExit(code: number): Promise<never> {
+function waitAndExit(code: number): void {
   if (process.stdin.isTTY && process.env.XIUMI_NO_PAUSE !== '1') {
     console.log('\n按任意键关闭此窗口…')
     process.stdin.setRawMode?.(true)
     process.stdin.resume()
     process.stdin.once('data', () => process.exit(code))
     setTimeout(() => process.exit(code), 10 * 60_000).unref()
-    return new Promise<never>(() => {})
+    return
   }
   process.exit(code)
 }
