@@ -761,9 +761,15 @@ function readTypo(node: Node, root: Element): SlotTypo {
   })
   const host = node.nodeType === 1 ? alignHost(node) : null
   const m = host ? marginOf(host) : null
+  const italicStart = node.nodeType === 1 ? longest(textNodes(node))?.parentElement ?? start : start
   return {
     size,
-    italic: inherited(start, root, (el) => (['em', 'i'].includes(tagOf(el)) ? true : declOf(el, 'font-style') ? /italic|oblique/.test(declOf(el, 'font-style')) : undefined)) ?? false,
+    italic: inherited(italicStart, root, (el) => {
+      const style = declOf(el, 'font-style')
+      if (style === 'inherit' || style === 'unset') return undefined
+      if (style) return /italic|oblique/.test(style)
+      return el.matches('em, i') ? true : undefined
+    }) ?? false,
     underline: decorated(/underline/, ['u']),
     strike: decorated(/line-through/, ['s', 'del', 'strike']),
     lineHeight: lh === undefined ? null : r2(lh),
@@ -838,7 +844,11 @@ export function setSlotTypo(html: string, id: string, patch: TypoPatch, parse: P
     if (has('italic')) {
       clearWithin(host, 'font-style')
       if (patch.italic) setDecl(host, 'font-style', 'italic')
-      else if (readTypo(host, root).italic) setDecl(host, 'font-style', 'normal')
+      else {
+        // A semantic italic element still has its own default after inline CSS is removed.
+        if (host.matches('em, i') || readTypo(host, root).italic) setDecl(host, 'font-style', 'normal')
+        for (const emphasis of host.querySelectorAll('em, i')) setDecl(emphasis, 'font-style', 'normal')
+      }
     }
     if (has('underline') || has('strike')) {
       const underline = has('underline') ? !!patch.underline : before.underline

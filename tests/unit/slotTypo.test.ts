@@ -87,3 +87,20 @@ it('does not interpret nonzero unitless or relative CSS lengths as pixels', () =
   const html = '<p style="font-size:2rem;line-height:1.2em;letter-spacing:.5;margin:0 1em">节目介绍</p>'
   expect(slotTypos(html, parse).t0).toMatchObject({ size: null, lineHeight: null, letterSpacing: null, sideMargin: null })
 })
+
+it('turns off imported semantic italics while retaining both the wording and neighboring emphasis', () => {
+  const html = '<section><p><em>原来的斜体正文</em><i>补充文字</i></p><p><em>相邻段落</em></p></section>'
+  const edited = setSlotTypo(html, 't0', { italic: false }, parse)
+  const doc = parse(edited)
+  expect(doc.querySelector('p')?.textContent).toBe('原来的斜体正文补充文字')
+  expect([...doc.querySelectorAll('p:first-child em, p:first-child i')].map(el => (el as HTMLElement).style.fontStyle)).toEqual(['normal', 'normal'])
+  expect(slotTypos(edited, parse)).toMatchObject({ t0: { italic: false }, t1: { italic: true } })
+  expect(setSlotTypo(edited, 't0', { italic: true }, parse)).not.toContain('font-style: normal')
+})
+
+it('honors explicitly upright imported text and supports styling a loose text slot', () => {
+  expect(slotTypos('<em style="font-style:normal">显式正体</em>', parse).t0?.italic).toBe(false)
+  const html = '散落标题<p>相邻正文</p>'
+  const styled = setSlotTypo(html, 't0', { size: 18, lineHeight: 1.7, paraSpacing: 9 }, parse)
+  expect(slotTypos(styled, parse)).toMatchObject({ t0: { size: 18, lineHeight: 1.7, paraSpacing: 9 }, t1: { size: null, lineHeight: null } })
+})
