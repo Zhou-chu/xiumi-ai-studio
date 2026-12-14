@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { Writable } from 'node:stream'
 import { Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 import { APP_ID, DATA, DATA_ENV } from './paths'
-import { readJson, writeJson, mutateJson } from './store'
+import { readJson, mutateJson, transformJson } from './store'
 import { isProjectFile, restoreProjectFile } from './projectStore'
 
 export const CATEGORIES = {
@@ -59,8 +59,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Older local settings are optional; a bad profile cannot invalidate a project restore. */
-async function loadMergeSettings(dir: string): Promise<SettingsLike | null> {
-  const saved = await readJson<unknown>(join(dir, SETTINGS), null)
+function normalizeMergeSettings(saved: unknown): SettingsLike | null {
   if (!isRecord(saved)) return null
   if (!isRecord(saved.ai)) return { ...saved, ai: undefined }
   const ai = saved.ai
@@ -75,6 +74,10 @@ async function loadMergeSettings(dir: string): Promise<SettingsLike | null> {
   return { ...saved, ai: {
     ...ai, activeId: typeof ai.activeId === 'string' ? ai.activeId : undefined, profiles: [...profiles.values()],
   } }
+}
+
+async function loadMergeSettings(dir: string): Promise<SettingsLike | null> {
+  return normalizeMergeSettings(await readJson<unknown>(join(dir, SETTINGS), null))
 }
 
 export interface MergePlan {
@@ -180,19 +183,21 @@ export async function applyMerge(plan: MergePlan): Promise<MergeResult> {
   let aiAdded = 0
   if (plan.ai.add.length) {
     const src = await loadMergeSettings(source)
-    const dst = await loadMergeSettings(target)
-    const existing = dst?.ai?.profiles ?? []
-    const have = new Set(existing.map((p) => p.id))
-    const add = (src?.ai?.profiles ?? []).filter((p) => !have.has(p.id))
-    if (add.length) {
+    await mkdir(target, { recursive: true })
+    await transformJson<unknown>(join(target, SETTINGS), null, saved => {
+      const dst = normalizeMergeSettings(saved)
+      const existing = dst?.ai?.profiles ?? []
+      const have = new Set(existing.map((p) => p.id))
+      const add = (src?.ai?.profiles ?? []).filter((p) => !have.has(p.id))
+      if (!add.length) return undefined
       const profiles = [...existing, ...add]
       const selected = [dst?.ai?.activeId, src?.ai?.activeId].find(
         id => id === 'env' || profiles.some(profile => profile.id === id),
       )
       const activeId = selected ?? profiles[0].id
-      await writeJson(join(target, SETTINGS), { ...dst, ai: { ...dst?.ai, activeId, profiles } })
       aiAdded = add.length
-    }
+      return { ...dst, ai: { ...dst?.ai, activeId, profiles } }
+    })
   }
   let envCopied = false
   if (plan.env?.action === 'copy') {

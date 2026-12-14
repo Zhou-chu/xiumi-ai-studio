@@ -156,3 +156,27 @@ it('rechecks same-name local files created after preview and fills only missing 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('preserves both profile sets when independent previewed migrations commit together', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-parallel-migration-'))
+  const target = join(root, 'current')
+  const sources = ['library-a', 'library-b'].map(id => ({ id, path: join(root, id) }))
+  try {
+    await mkdir(target)
+    await writeFile(join(target, 'settings.json'), JSON.stringify({
+      ai: { activeId: 'local', profiles: [{ id: 'local' }] }, appearance: { theme: 'dark' },
+    }))
+    for (const { id, path } of sources) {
+      await mkdir(path)
+      await writeFile(join(path, 'settings.json'), JSON.stringify({ ai: { profiles: [{ id }] } }))
+    }
+    const { planMerge, applyMerge } = await import('../../server/dataTools')
+    const plans = await Promise.all(sources.map(({ path }) => planMerge(path, null, target)))
+    expect((await Promise.all(plans.map(applyMerge))).map(result => result.aiAdded)).toEqual([1, 1])
+    const saved = JSON.parse(await readFile(join(target, 'settings.json'), 'utf8'))
+    expect(saved).toMatchObject({ ai: { activeId: 'local' }, appearance: { theme: 'dark' } })
+    expect(saved.ai.profiles.map((profile: { id: string }) => profile.id).sort()).toEqual(['library-a', 'library-b', 'local'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

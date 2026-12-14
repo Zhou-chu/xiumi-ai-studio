@@ -36,11 +36,16 @@ export async function readJson<T>(file: string, fallback: T): Promise<T> {
 // In-process read/modify/write transactions shared by asset writes and data merges.
 const pendingMutations = new Map<string, Promise<void>>()
 export async function mutateJson<T>(file: string, fallback: T, update: (value: T) => void | boolean | Promise<void | boolean>): Promise<void> {
+  return transformJson<T>(file, fallback, async value => (await update(value)) === false ? undefined : value)
+}
+
+export async function transformJson<T>(file: string, fallback: T, update: (value: T) => T | undefined | Promise<T | undefined>): Promise<void> {
   const target = resolve(file)
   const key = process.platform === 'win32' ? target.toLowerCase() : target
   const operation = (pendingMutations.get(key) ?? Promise.resolve()).then(async () => {
     const value = await readJson(target, fallback)
-    if (await update(value) !== false) await writeJson(target, value)
+    const next = await update(value)
+    if (next !== undefined) await writeJson(target, next)
   })
   const settled = operation.then(() => {}, () => {})
   pendingMutations.set(key, settled)
