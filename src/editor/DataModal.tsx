@@ -158,7 +158,10 @@ export function DataModal({ info, onClose }: { info: AppInfo | null; onClose: ()
       </p>
       <div className="row gap">
         <input className="grow" value={legacyPath} disabled={!!busy} placeholder="例如 D:\xiumi-ai-studio" onChange={(e) => (setLegacyPath(e.target.value), setMigrate(null))} data-testid="legacy-path" />
-        <button disabled={!legacyPath.trim() || !!busy} onClick={() => run('检测中…', async () => setMigrate((await api.migratePreview(legacyPath)).plan))} data-testid="legacy-preview">
+        <button disabled={!legacyPath.trim() || !!busy} onClick={() => {
+          setMigrate(null)
+          void run('检测中…', async () => setMigrate((await api.migratePreview(legacyPath)).plan))
+        }} data-testid="legacy-preview">
           检测
         </button>
       </div>

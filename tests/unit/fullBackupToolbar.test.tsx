@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api, type AppInfo, type MergePlanView } from '../../src/editor/api'
 import { Toolbar } from '../../src/editor/Toolbar'
-import { button, byTest, cleanup, click, host, mount, setup, state } from './libraryToolbarHarness'
+import { button, byTest, cleanup, click, host, input, mount, setup, state } from './libraryToolbarHarness'
 
 const appInfo = { app: 'xiumi', version: '0.1.0', packaged: true, port: 3000, dataDir: 'data', envFile: '.env',
   envExists: false, logDir: 'logs', canQuit: true, canOpenFolder: true } satisfies AppInfo
@@ -84,4 +84,32 @@ it('a failed replacement ZIP cannot restore the previous preview by mistake', as
   expect(byTest('merge-plan')?.textContent).toContain('replacement.zip')
   await click(byTest('restore-apply'))
   expect(apply).toHaveBeenCalledExactlyOnceWith('replacement')
+})
+
+it('requires a fresh successful preview when the same legacy folder is checked again', async () => {
+  const source = 'D:/旧项目'
+  const plan: MergePlanView = { source, target: 'data', ignored: 2,
+    counts: { templates: { add: 1, skip: 0, label: '模板' } },
+    ai: { add: ['本机模型'], skip: [], withKeys: true },
+    env: { source: 'old/.env', target: 'data/.env', action: 'copy' } }
+  const preview = vi.spyOn(api, 'migratePreview')
+    .mockResolvedValueOnce({ plan })
+    .mockRejectedValueOnce(new Error('旧目录暂时不可读'))
+    .mockResolvedValueOnce({ plan: { ...plan, env: null } })
+  const apply = vi.spyOn(api, 'migrateApply').mockResolvedValue({ copied: 1, skipped: 0, aiAdded: 1, envCopied: false })
+  await mount(<Toolbar />)
+  await click(byTest('open-data'))
+  await input(byTest('legacy-path'), source)
+  await click(byTest('legacy-preview'))
+  expect(byTest('merge-plan')?.textContent).toContain('含 API 密钥，只在本机之间复制')
+  expect(byTest('merge-plan')?.textContent).toContain('另有 2 个')
+  await click(byTest('legacy-preview'))
+  expect(state().toast?.text).toContain('旧目录暂时不可读')
+  expect(byTest('legacy-apply')).toBeNull()
+  expect(apply).not.toHaveBeenCalled()
+  await click(byTest('legacy-preview'))
+  await click(byTest('legacy-apply'))
+  expect(preview).toHaveBeenCalledTimes(3)
+  expect(apply).toHaveBeenCalledExactlyOnceWith(source)
+  expect(byTest('merge-result')?.textContent).toContain('新增 1 套 AI 配置')
 })
