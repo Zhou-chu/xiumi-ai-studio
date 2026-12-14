@@ -301,12 +301,17 @@ export function createApp(opts: AppOptions = {}) {
   app.put('/api/templates/:id', h(async (req, res) => {
     const t = await templates.get(String(req.params.id))
     if (!t) return res.status(404).json({ error: '模板不存在' })
-    const ids = new Set((t.blocks as { id?: string }[]).map((b) => b.id))
-    const roles: Record<string, string> = {}
-    if (req.body?.roles && typeof req.body.roles === 'object') {
-      for (const [k, v] of Object.entries(req.body.roles)) if (ids.has(k) && isRoleId(v)) roles[k] = v
+    const rawRoles: unknown = req.body?.roles
+    const next = { ...t }
+    if (rawRoles != null) {
+      if (typeof rawRoles !== 'object' || Array.isArray(rawRoles)) return res.status(400).json({ error: '模块名称应为「模块 ID → 标准名称」映射' })
+      const ids = new Set((t.blocks as { id?: string }[]).map((b) => b.id))
+      const roles: Record<string, string> = {}
+      for (const [k, v] of Object.entries(rawRoles)) if (ids.has(k) && isRoleId(v)) roles[k] = v
+      next.roles = roles
     }
-    const next = { ...t, ...(typeof req.body?.name === 'string' && req.body.name.trim() && { name: req.body.name.trim().slice(0, 60) }), ...(req.body?.roles && { roles }) }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (name) next.name = name.slice(0, 60)
     // 套用时做过的选择（用哪个模块、示例文字留不留），下次选这个模板时沿用；传 null 清空
     if (req.body && 'memory' in req.body) {
       const memory = sanitizeMemory(req.body.memory)
