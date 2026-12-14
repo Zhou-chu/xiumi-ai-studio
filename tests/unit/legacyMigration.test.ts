@@ -180,3 +180,63 @@ it('preserves both profile sets when independent previewed migrations commit tog
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('restores the template, history, and indexed photo together into a clean library', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-legacy-library-'))
+  const source = join(root, '旧安装', 'data')
+  const target = join(root, '新安装', 'data')
+  const put = async (dir: string, rel: string, contents: string | Buffer) => {
+    const file = join(dir, rel)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, contents)
+  }
+  const photo = Buffer.from('synthetic photo fixture')
+  const entries = {
+    'projects/story.json': JSON.stringify({ id: 'story', title: '旧活动稿件', blocks: [] }),
+    'versions/story/reviewed.json': JSON.stringify({ id: 'reviewed', label: '终审', doc: { id: 'story', title: '终审稿', blocks: [] } }),
+    'templates/school.json': JSON.stringify({ id: 'school', name: '校园活动模板', blocks: [] }),
+    'components/heading.json': JSON.stringify({ id: 'heading', name: '同款标题', blocks: [] }),
+    'themes/mono.json': JSON.stringify({ id: 'mono', name: '黑白版' }),
+    'assets/photo.png': photo,
+    'assets/_index.json': JSON.stringify({
+      photo: { file: 'photo.png', name: '活动照' },
+      missing: { file: 'not-in-backup.png' },
+    }),
+  }
+  try {
+    for (const [rel, contents] of Object.entries(entries)) await put(source, rel, contents)
+    await put(source, 'logs/app.log', 'synthetic noise')
+    const { resolveLegacy, planMerge, applyMerge } = await import('../../server/dataTools')
+    expect(() => resolveLegacy(' ', target)).toThrow('请填写')
+    expect(() => resolveLegacy(join(root, 'missing'), target)).toThrow('找不到')
+    const empty = join(root, 'empty')
+    await mkdir(empty)
+    expect(() => resolveLegacy(empty, target)).toThrow('没有 Xiora AI Studio 的数据')
+    expect(() => resolveLegacy(source, source)).toThrow('无需迁移')
+    expect(() => resolveLegacy(source, join(source, 'nested'))).toThrow('无需迁移')
+
+    const legacy = resolveLegacy(join(root, '旧安装'), target)
+    expect(legacy).toEqual({ dataDir: source, envFile: null })
+    const plan = await planMerge(legacy.dataDir, legacy.envFile, target)
+    expect(plan.files).toHaveLength(6)
+    expect(plan.ignored).toBe(1)
+    await expect(readFile(join(target, 'templates', 'school.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await applyMerge(plan)).toEqual({ copied: 6, skipped: 0, aiAdded: 0, envCopied: false })
+    const project = JSON.parse(await readFile(join(target, 'projects', 'story.json'), 'utf8'))
+    expect(project).toMatchObject({ id: 'story', title: '旧活动稿件', blocks: [] })
+    for (const [rel, contents] of Object.entries(entries)) {
+      expect(await readFile(join(source, rel))).toEqual(Buffer.from(contents))
+      if (!['projects/story.json', 'assets/_index.json'].includes(rel)) {
+        expect(await readFile(join(target, rel))).toEqual(Buffer.from(contents))
+      }
+    }
+    expect(JSON.parse(await readFile(join(target, 'assets', '_index.json'), 'utf8'))).toEqual({
+      photo: { file: 'photo.png', name: '活动照' },
+    })
+    await expect(readFile(join(target, 'logs', 'app.log'))).rejects.toMatchObject({ code: 'ENOENT' })
+    const again = await planMerge(source, null, target)
+    expect(await applyMerge(again)).toEqual({ copied: 0, skipped: 6, aiAdded: 0, envCopied: false })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
