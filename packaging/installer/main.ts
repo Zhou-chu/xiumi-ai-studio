@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, normalize, sep } from 'node:path'
 import { getAsset } from 'node:sea'
 import { unzipSync } from 'fflate'
+import { installerSystemTools } from './systemTools'
 
 declare const __XIUMI_VERSION__: string
 const VERSION = __XIUMI_VERSION__
@@ -44,7 +45,7 @@ const log = (msg: string) => {
 /** 运行一段 PowerShell（中文通过环境变量传入，避免引号转义问题），返回它的输出 */
 function ps(script: string, env: Record<string, string> = {}): string {
   const encoded = Buffer.from(`$ProgressPreference='SilentlyContinue'\n${script}`, 'utf16le').toString('base64')
-  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+  return execFileSync(installerSystemTools().powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
     env: { ...process.env, ...env },
     encoding: 'utf8',
     windowsHide: true,
@@ -76,7 +77,7 @@ $l = New-Object System.Windows.Forms.Label; $l.Text = $env:XIUMI_MSG; $l.AutoSiz
 $p = New-Object System.Windows.Forms.ProgressBar; $p.Style = 'Marquee'; $p.Top = 50; $p.Left = 20; $p.Width = 360
 $f.Controls.Add($l); $f.Controls.Add($p); [void]$f.ShowDialog()`
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+  const child = spawn(installerSystemTools().powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
     env: { ...process.env, XIUMI_MSG: text, XIUMI_TITLE: `${APP} ${VERSION} 安装` },
     stdio: 'ignore',
     windowsHide: true,
@@ -181,13 +182,14 @@ foreach ($folder in @([Environment]::GetFolderPath('Programs'), [Environment]::G
 
 function register(dir: string) {
   const exe = join(dir, EXE_NAME)
-  const set = (name: string, value: string, type = 'REG_SZ') => execFileSync('reg.exe', ['add', REG_KEY, '/v', name, '/t', type, '/d', value, '/f'], { windowsHide: true, stdio: 'ignore' })
+  const { powershell, registry } = installerSystemTools()
+  const set = (name: string, value: string, type = 'REG_SZ') => execFileSync(registry, ['add', REG_KEY, '/v', name, '/t', type, '/d', value, '/f'], { windowsHide: true, stdio: 'ignore' })
   set('DisplayName', APP)
   set('DisplayVersion', VERSION)
   set('Publisher', APP)
   set('DisplayIcon', `${exe},0`)
   set('InstallLocation', dir)
-  set('UninstallString', `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${join(dir, 'uninstall.ps1')}"`)
+  set('UninstallString', `"${powershell}" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${join(dir, 'uninstall.ps1')}"`)
   set('NoModify', '1', 'REG_DWORD')
   set('NoRepair', '1', 'REG_DWORD')
   set('EstimatedSize', String(dirSizeKb(dir)), 'REG_DWORD')
