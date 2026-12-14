@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
@@ -53,12 +53,27 @@ it('backs up and previews real files before additive restore without secrets or 
     const { token } = await preview.json()
     expect(typeof token).toBe('string')
     expect((await request('/api/projects/imported')).status).toBe(404)
-    const apply = await request('/api/data/restore/' + token + '/apply', { method: 'POST' })
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 3_600_001)
+    try {
+      const expired = await request('/api/data/restore/' + token + '/apply', { method: 'POST' })
+      expect(expired.status).toBe(404)
+      expect(await expired.json()).toMatchObject({ error: expect.stringContaining('重新选择备份文件') })
+      expect((await request('/api/projects/imported')).status).toBe(404)
+      expect(await readdir(join(data, 'tmp'))).not.toContain(`restore-${token}`)
+    } finally {
+      clock.mockRestore()
+    }
+    const refreshed = await request('/api/data/restore', { method: 'POST', body: upload })
+    expect(refreshed.ok).toBe(true)
+    const { token: freshToken } = await refreshed.json()
+    expect(freshToken).not.toBe(token)
+    const apply = await request('/api/data/restore/' + freshToken + '/apply', { method: 'POST' })
     expect(apply.ok).toBe(true)
     const preserved = await request('/api/projects/local').then(r => r.json())
     expect(preserved).toMatchObject({ title: '备份后继续编辑', revision: revised })
     expect((await request('/api/projects/imported').then(r => r.json())).title).toBe('等待恢复的稿件')
-    expect((await request('/api/data/restore/' + token + '/apply', { method: 'POST' })).status).toBe(404)
+    expect((await request('/api/data/restore/' + freshToken + '/apply', { method: 'POST' })).status).toBe(404)
 
     const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#264653' } }).png().toBuffer()
     const glyph = 'data:image/png;base64,' + png.toString('base64')

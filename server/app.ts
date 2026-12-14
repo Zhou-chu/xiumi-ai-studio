@@ -149,6 +149,7 @@ export function createApp(opts: AppOptions = {}) {
   }))
   // 恢复与迁移都分两步：先预览（不写任何文件），用户确认后再执行
   const restores = new Map<string, { dir: string; created: number }>()
+  const restoreExpired = (created: number) => Date.now() - created >= 3_600_000
   const planView = (p: MergePlan) => ({
     source: p.source,
     target: p.target,
@@ -160,7 +161,7 @@ export function createApp(opts: AppOptions = {}) {
   app.post('/api/data/restore', backupUpload, h(async (req, res) => {
     if (!req.file) throw Object.assign(new Error('缺少备份文件'), { status: 400 })
     for (const [k, v] of restores) {
-      if (Date.now() - v.created < 3600_000) continue
+      if (!restoreExpired(v.created)) continue
       restores.delete(k)
       await rm(v.dir, { recursive: true, force: true })
     }
@@ -176,9 +177,11 @@ export function createApp(opts: AppOptions = {}) {
   }))
   app.post('/api/data/restore/:token/apply', h(async (req, res) => {
     const r = restores.get(String(req.params.token))
-    if (!r) throw Object.assign(new Error('恢复会话已过期，请重新选择备份文件'), { status: 404 })
+    const expired = () => Object.assign(new Error('恢复会话已过期，请重新选择备份文件'), { status: 404 })
+    if (!r) throw expired()
     restores.delete(String(req.params.token))
     try {
+      if (restoreExpired(r.created)) throw expired()
       res.json(await applyMerge(await planMerge(r.dir, null)))
     } finally {
       await rm(r.dir, { recursive: true, force: true })
