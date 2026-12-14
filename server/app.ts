@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer'
 import { boundedDiskStorage } from './uploadStorage'
+import { createBackupUpload } from './backupUploadBudget'
 import { nanoid } from 'nanoid'
 import { cropAsset, deleteAsset, listAssets, saveAsset, saveGlyph, variantPath } from './assets'
 import { APP_ID, DATA, DATA_ENV, LOG_DIR, PACKAGED, TMP_DIR } from './paths'
@@ -100,7 +101,7 @@ export function createApp(opts: AppOptions = {}) {
   const MAX_IMPORT_IMAGE = 30 * 1024 * 1024
   const fixName = (n: string) => Buffer.from(n, 'latin1').toString('utf8') // multer 按 latin1 解码中文文件名
 
-  const backupUpload = multer({ dest: TMP_DIR, limits: { fileSize: 8 * 1024 * 1024 * 1024, files: 1 } })
+  const backupUpload = createBackupUpload(TMP_DIR)
 
   // ---------- 程序与数据 ----------
   app.get('/api/app/info', (_req, res) => {
@@ -156,7 +157,7 @@ export function createApp(opts: AppOptions = {}) {
     ai: p.ai,
     env: p.env,
   })
-  app.post('/api/data/restore', backupUpload.single('file'), h(async (req, res) => {
+  app.post('/api/data/restore', backupUpload, h(async (req, res) => {
     if (!req.file) throw Object.assign(new Error('缺少备份文件'), { status: 400 })
     for (const [k, v] of restores) {
       if (Date.now() - v.created < 3600_000) continue
