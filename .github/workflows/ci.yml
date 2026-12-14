@@ -42,10 +42,17 @@ jobs:
       - run: pwsh -NoProfile -File deploy/test-desktop.ps1
       - run: pnpm exec playwright install chromium
       - run: pnpm sample
-      - name: Playwright on built (Node 24) or development (Node 22)
+      # Keep the Vite/Express development proxy exercised without running every
+      # browser case through the unbundled module graph on Windows.
+      - name: Playwright development smoke (Node 22)
+        if: matrix.node == '22.19.0'
+        run: pnpm e2e tests/e2e/inline-review.spec.ts --update-snapshots=none
+        env:
+          XIUMI_E2E_TARGET: dev
+      - name: Playwright full suite on built application
         run: pnpm e2e --update-snapshots=none
         env:
-          XIUMI_E2E_TARGET: ${{ matrix.node == '24' && 'built' || 'dev' }}
+          XIUMI_E2E_TARGET: built
       - name: Browser smoke on built desktop app
         if: matrix.node == '24'
         run: pnpm e2e --config=tests/release-smoke/playwright.config.ts --update-snapshots=none
