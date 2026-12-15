@@ -170,3 +170,34 @@ it('keeps a card intact when individual corners have cascade overrides', () => {
   expect(splitHtmlBlock(createBlock('html', { html }), parse)).toBeNull()
   expect(serialized(articleToHtmlBlocks(root(html)))).toContain('border-bottom-left-radius:20px')
 })
+
+describe('table content in Markdown reflow', () => {
+  it('keeps a caption, ordered photos, and surrounding prose', () => {
+    const article = extractArticle(parse('<main id="js_content"><p>出发前</p><table><caption>走访记录<img src="https://example.com/caption.png"></caption><thead><tr><th>站点</th><th>记录</th></tr></thead><tbody><tr><td>校园<img src="https://example.com/campus.png"></td><td>签到</td></tr><tr><td>图书馆</td><td><img src="https://example.com/library.png"></td></tr></tbody></table><p>活动结束</p></main>'))
+    const reflow = articleToMarkdown(article)
+    expect(reflow.markdown.split('\n\n')).toEqual([
+      '# 未命名推文',
+      '出发前',
+      '走访记录',
+      '| 站点 | 记录 |\n| --- | --- |\n| 校园 | 签到 |\n| 图书馆 |  |',
+      '![](https://example.com/caption.png)',
+      '![](https://example.com/campus.png)',
+      '![](https://example.com/library.png)',
+      '活动结束',
+    ])
+    expect(reflow.images).toEqual(['https://example.com/caption.png', 'https://example.com/campus.png', 'https://example.com/library.png'])
+  })
+
+  it('keeps caption-only and empty tables distinct', () => {
+    const article = extractArticle(parse('<main id="js_content"><table></table><table><caption>无数据表的说明</caption></table><p>后续内容</p></main>'))
+    expect(articleToMarkdown(article)).toEqual({ markdown: '# 未命名推文\n\n无数据表的说明\n\n后续内容', images: [] })
+  })
+
+  it('does not flatten nested table rows into a parent table or duplicate pictures', () => {
+    const article = extractArticle(parse('<main id="js_content"><table><tr><th>外表</th></tr><tr><td>说明<table><caption>明细</caption><tr><th>内表</th></tr><tr><td>记录<img src="https://example.com/one.png"></td></tr></table></td></tr></table></main>'))
+    expect(articleToMarkdown(article)).toEqual({
+      markdown: '# 未命名推文\n\n| 外表 |\n| --- |\n| 说明 |\n\n明细\n\n| 内表 |\n| --- |\n| 记录 |\n\n![](https://example.com/one.png)',
+      images: ['https://example.com/one.png'],
+    })
+  })
+})

@@ -475,8 +475,18 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
       return
     }
     if (tag === 'table') {
-      const rows = Array.from(el.querySelectorAll('tr')).map((tr) => Array.from(tr.children).map((c) => text(c).replace(/\|/g, '/')))
+      const own = (child: Element) => child.parentElement?.closest('table') === el
+      const caption = Array.from(el.children).find((child) => child.tagName.toLowerCase() === 'caption')
+      const label = text(caption ?? null)
+      if (label) lines.push(label)
+      const rows = Array.from(el.querySelectorAll('tr')).filter(own).map((tr) => Array.from(tr.cells).map((cell) => {
+        const content = cell.cloneNode(true) as Element
+        content.querySelectorAll('table').forEach((nested) => nested.remove())
+        return text(content).replace(/\|/g, '/')
+      })).filter(row => row.length > 0)
       if (rows.length) lines.push([`| ${rows[0].join(' | ')} |`, `| ${rows[0].map(() => '---').join(' | ')} |`, ...rows.slice(1).map((r) => `| ${r.join(' | ')} |`)].join('\n'))
+      // Keep the photos and nested tables once, in document order.
+      el.querySelectorAll('table, img').forEach((child) => { if (own(child)) leaf(child) })
       seen.add(el)
       return
     }
