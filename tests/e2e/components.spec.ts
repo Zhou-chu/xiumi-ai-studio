@@ -262,15 +262,24 @@ test.describe.serial('组件库', () => {
 
   test('在大版块里按建议拆分或在画布上点选，收藏其中一部分', async ({ page }) => {
     await page.goto('/')
+    // 这些图片 URL 是合成占位符；实际联网会让拆分验收取决于图床响应时间。
+    // 转存成功与部分失败已由本组的第一项覆盖。这里让原图地址保留。
+    await page.route('**/api/assets/fetch', (route) => route.fulfill({ json: {} }))
     await pasteArticle(page, GREEN)
     await page.getByTestId('article-import').click()
     await expect(page.locator('.toast')).toContainText('已导入')
+    await expect(canvas(page)).toContainText('绿色图注甲')
+    await expect(canvas(page)).toContainText('绿色标题')
+    await waitSaved(page)
+    await page.reload()
+    await expect(canvas(page)).toContainText('绿色标题')
     // 现在导入时卡片会拆开：轮播单独成块，标题和图注各在自己的模块里
     const htmlBlocks = page.locator('[data-block-type=html]')
     const carouselBlock = htmlBlocks.filter({ has: page.locator('svg[viewBox="0 0 1080 720"]') })
     await expect(carouselBlock).toHaveCount(1)
     await expect(carouselBlock.locator('.block-html')).toHaveText('') // Article content stays empty; editor controls are outside it.
     await expect(carouselBlock.locator('.block-select')).toHaveCount(0); await expect(carouselBlock).toHaveAttribute('tabindex','0')
+    await expect(htmlBlocks.filter({ hasText: '绿色标题' })).toHaveCount(1)
     await expect(htmlBlocks.filter({ hasText: '绿色标题' })).not.toContainText('绿色图注')
 
     // 以前导入的项目里仍是一整个大版块：在它里面按建议拆分或点选
