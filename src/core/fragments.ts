@@ -98,12 +98,20 @@ export function fragmentHtml(el: Element, root: Element, inset = true): string {
   const own = new Set(splitDecls(el.getAttribute('style') ?? '').map((d) => d.slice(0, d.indexOf(':')).trim().toLowerCase()))
   const inherited: string[] = []
   for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+    const local = new Map<string, { value: string; important: boolean }>()
     for (const d of splitDecls(p.getAttribute('style') ?? '')) {
-      const k = d.slice(0, d.indexOf(':')).trim().toLowerCase()
-      if (INHERIT.includes(k) && !own.has(k)) {
-        own.add(k)
-        inherited.push(d.trim())
-      }
+      const i = d.indexOf(':')
+      if (i < 0) continue
+      const k = d.slice(0, i).trim().toLowerCase()
+      if (!INHERIT.includes(k) || own.has(k)) continue
+      const value = d.slice(i + 1).trim()
+      const important = /!\s*important$/i.test(value)
+      if (local.get(k)?.important && !important) continue
+      local.set(k, { value, important })
+    }
+    for (const [k, { value, important }] of local) {
+      own.add(k)
+      inherited.push(`${k}: ${important ? value.replace(/!\s*important$/i, '!important') : value}`)
     }
   }
   const clone = el.cloneNode(true) as Element

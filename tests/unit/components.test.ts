@@ -540,3 +540,40 @@ describe('component storage', () => {
     expect(await store.listComponents()).toEqual([])
   })
 })
+
+describe('effective typography when a component is saved from an imported article', () => {
+  it.each([
+    ['color: #bb2200; COLOR: #0055aa', 'rgb(0, 85, 170)', ''],
+    ['color: #bb2200 !important; color: #0055aa', 'rgb(187, 34, 0)', 'important'],
+    ['color: #bb2200 !important; color: #0055aa !IMPORTANT', 'rgb(0, 85, 170)', 'important'],
+  ])('uses the winning declaration from the nearest wrapper: %s', (wrapper, color, priority) => {
+    const root = rootOf(`<article style="color: #222222; font-size: 20px"><section style="${wrapper}"><p id="note" style="line-height: 1.6">活动说明</p><p>相邻段落</p></section></article>`)
+    const source = root.querySelector('#note')!
+    for (const inset of [true, false]) {
+      const cloned = parse(fragmentHtml(source, root, inset)).getElementById('note')!
+      expect(cloned.style.color).toBe(color)
+      expect(cloned.style.getPropertyPriority('color')).toBe(priority)
+      expect(cloned.style.fontSize).toBe('20px')
+      expect(cloned.style.lineHeight).toBe('1.6')
+      expect(cloned.textContent).toBe('活动说明')
+    }
+    expect(source.getAttribute('style')).toBe('line-height: 1.6')
+  })
+
+  it('does not replace an explicit child style with importance from a parent', () => {
+    const root = rootOf('<section style="color: #bb2200 !important"><p id="note" style="color: #0055aa">正文</p></section>')
+    const result = parse(fragmentHtml(root.querySelector('p')!, root)).getElementById('note')!
+    expect(result.style.color).toBe('rgb(0, 85, 170)')
+    expect(result.style.getPropertyPriority('color')).toBe('')
+  })
+
+  it('reads wrapped inline rows and keeps a following substantive paragraph in place', () => {
+    const root = rootOf('<section style="padding: 0 32px"><p id="anchor"><em>当前段落</em></p><p id="after">下一段</p></section>')
+    const anchor = insertionAnchor(root.querySelector('em')!.firstChild, root)!
+    const [added] = placeFragment(anchor, root, '<section style="padding-left:26px;padding-right:40px;box-sizing:border-box"><p>活动卡片</p></section>')
+    expect(added.previousElementSibling?.id).toBe('anchor')
+    expect(added.nextElementSibling?.id).toBe('after')
+    expect(added.getAttribute('style')).toContain('padding-left: 0px; padding-right: 8px')
+    expect(placeFragment(added, root, '   ')).toEqual([])
+  })
+})
