@@ -125,3 +125,35 @@ it('orders required and installed optional names consistently even when manifest
  expect(collect(['z-core','a-core'],['z-addon','@img/a-addon'])).toEqual(ordered)
  expect(collect(['a-core','z-core'],['@img/a-addon','z-addon'])).toEqual(ordered)
 })
+
+it('resolves siblings inside a package-manager store and copies them into a portable tree',()=>{
+ const source=join(root,'store'),modules=join(source,'node_modules','.pnpm','editor@1','node_modules')
+ const output=join(root,'store-output','node_modules')
+ make(join(modules,'editor'),'editor','1',{'@media/codec':'2'})
+ make(join(modules,'@media','codec'),'@media/codec','2')
+ make(join(source,'node_modules','@media','codec'),'@media/codec','3')
+ const copied=copyRuntimeDependencies(['editor'],modules,output)
+ expect([...copied].sort()).toEqual(['@media/codec','editor'])
+ expect(createRequire(join(output,'editor/package.json'))('@media/codec')).toBe('2')
+})
+
+it('skips a filtered required platform package and counts a dependency declared twice only once',()=>{
+ const source=join(root,'platform'),modules=join(source,'node_modules')
+ const writer=join(modules,'writer')
+ make(writer,'writer','1')
+ make(join(modules,'chosen'),'chosen','1')
+ writeFileSync(join(writer,'package.json'),JSON.stringify({
+  name:'writer',version:'1',dependencies:{chosen:'1','other-platform':'1'},optionalDependencies:{chosen:'1'},
+ }))
+ const graph=collectDependencyGraph(['writer'],source,{include:name=>name!=='other-platform'})
+ expect([...graph.nodes.values()].map(node=>node.name)).toEqual(['writer','chosen'])
+ expect([...graph.nodes.get(graph.roots.get('writer')!)!.dependencies.keys()]).toEqual(['chosen'])
+})
+
+it('reports a missing required runtime package instead of leaving a partial portable output',()=>{
+ const source=join(root,'missing-required'),output=join(root,'missing-output','node_modules')
+ make(join(source,'node_modules/editor'),'editor','1',{'uninstalled-codec':'1'})
+ expect(()=>copyRuntimeDependencies(['editor'],source,output)).toThrow('Missing runtime dependency: uninstalled-codec')
+ expect(existsSync(output)).toBe(false)
+ expect(()=>copyRuntimeDependencies(['editor'],source,join(root,'wrong-output'))).toThrow('Runtime destination must be a node_modules directory')
+})
