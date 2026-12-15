@@ -101,3 +101,40 @@ it.each([
   const article = extractArticle(parse('<meta property="og:title" content="活动回顾"><main id="js_content">' + body + '</main>'))
   expect(articleToMarkdown(article).markdown.split('\n\n')).toEqual(['# 活动回顾', ...expected])
 })
+
+describe('copied reader article layouts', () => {
+  it('removes reader framing without changing source HTML or article decoration', () => {
+    const doc = parse('<section class="tn-board-head"><h2>行前准备</h2></section><main class="tn-article-body"><div style="margin-left:-12.5px;padding-right:12.5px;background:#eee"><section style="margin-right:-9px"><p>出发前清单</p></section></div></main><footer>读者评论</footer>')
+    const article = extractArticle(doc)
+    expect(article.title).toBe('行前准备')
+    expect(article.root.textContent).toBe('出发前清单')
+    expect(article.root.querySelector('section')?.getAttribute('style')).toBe('background: #eee')
+    expect(article.root.querySelector('section > section')?.hasAttribute('style')).toBe(false)
+    expect(doc.querySelector('.tn-article-body div')?.getAttribute('style')).toContain('margin-left:-12.5px')
+    expect(articleToMarkdown(article).markdown).toBe('# 行前准备\n\n出发前清单')
+  })
+
+  it.each([
+    ['<p style="margin-left:-9px">正文</p>', '-9px'],
+    ['引言<div style="margin-left:-9px"><p>正文</p></div>', '-9px'],
+    ['<div style="margin-left:9px"><p>正文</p></div>', '9px'],
+    ['<div style="margin-left:-2em"><p>正文</p></div>', '-2em'],
+  ])('keeps intentional margins in %s', (body, margin) => {
+    const article = extractArticle(parse('<main class="tn-article-body">' + body + '</main>'))
+    expect(article.root.querySelector('[style]')?.getAttribute('style')).toContain(margin)
+  })
+
+  it('prefers the WeChat body when both body markers exist and keeps its author metadata', () => {
+    const article = extractArticle(parse('<meta property="og:title" content="校园纪实"><meta property="og:description" content="演出记录"><meta property="og:image" content="https://example.com/cover.jpg"><div id="js_name">校园编辑部</div><main class="tn-article-body"><p>错误正文</p></main><div id="js_content"><div style="margin-left:-8px"><p>微信正文</p></div></div>'))
+    expect(article).toMatchObject({ source: { kind: 'wechat', account: '校园编辑部' }, title: '校园纪实', digest: '演出记录', cover: 'https://example.com/cover.jpg' })
+    expect(article.root.textContent).toBe('微信正文')
+    expect(article.root.querySelector('[style]')?.getAttribute('style')).toContain('-8px')
+  })
+
+  it('preserves picture order and adjacent text when reflowing list items and figures', () => {
+    const article = extractArticle(parse('<main id="js_content"><ul><li>照片清单<img src="https://example.com/checkin.jpg"></li></ul><figure>前言<br><strong>活动照</strong><img src="https://example.com/meeting.jpg">后记</figure><h5 style="font-size:12px">普通小标题</h5></main>'))
+    const { markdown, images } = articleToMarkdown(article)
+    expect(images).toEqual(['https://example.com/checkin.jpg', 'https://example.com/meeting.jpg'])
+    expect(markdown.split('\n\n')).toEqual(['# 未命名推文', '- 照片清单', '![](https://example.com/checkin.jpg)', '前言 活动照', '![](https://example.com/meeting.jpg)', '后记', '普通小标题'])
+  })
+})
