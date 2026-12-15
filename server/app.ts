@@ -160,20 +160,28 @@ export function createApp(opts: AppOptions = {}) {
   })
   app.post('/api/data/restore', backupUpload, h(async (req, res) => {
     if (!req.file) throw Object.assign(new Error('缺少备份文件'), { status: 400 })
-    for (const [k, v] of restores) {
-      if (!restoreExpired(v.created)) continue
-      restores.delete(k)
-      await rm(v.dir, { recursive: true, force: true })
-    }
+    const uploadPath = req.file.path
     const token = nanoid(12).replace(/[^\w]/g, 'x')
     const dir = join(TMP_DIR, `restore-${token}`)
+    let plan: ReturnType<typeof planView>
     try {
-      await extractBackup(req.file.path, dir)
-    } finally {
-      await rm(req.file.path, { force: true })
+      try {
+        for (const [k, v] of restores) {
+          if (!restoreExpired(v.created)) continue
+          restores.delete(k)
+          await rm(v.dir, { recursive: true, force: true })
+        }
+        await extractBackup(uploadPath, dir)
+        plan = planView(await planMerge(dir, null))
+      } finally {
+        await rm(uploadPath, { force: true })
+      }
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true })
+      throw error
     }
     restores.set(token, { dir, created: Date.now() })
-    res.json({ token, plan: planView(await planMerge(dir, null)) })
+    res.json({ token, plan })
   }))
   app.post('/api/data/restore/:token/apply', h(async (req, res) => {
     const r = restores.get(String(req.params.token))

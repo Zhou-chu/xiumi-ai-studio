@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { unzipSync } from 'fflate'
+import { strToU8, unzipSync, zipSync } from 'fflate'
 import sharp from 'sharp'
 import { expect, it, vi } from 'vitest'
 
@@ -46,6 +46,20 @@ it('backs up and previews real files before additive restore without secrets or 
     const changed = await create('local', '备份后继续编辑', firstRevision)
     expect(changed.ok).toBe(true)
     const revised = (await changed.json()).revision
+    expect((await request('/api/data/restore', { method: 'POST', body: new FormData() })).status).toBe(400)
+    for (const [manifest, expected] of [
+      ['not JSON', '这不是 Xiora AI Studio 导出的备份文件'],
+      [JSON.stringify({ app: 'other-application' }), '这不是 Xiora AI Studio 导出的备份文件'],
+    ]) {
+      const invalid = new FormData()
+      const archive = zipSync({ 'xiumi-backup.json': strToU8(manifest), 'projects/imported.json': entries['projects/imported.json'] })
+      invalid.set('file', new Blob([Uint8Array.from(archive)], { type: 'application/zip' }), 'other.zip')
+      const rejected = await request('/api/data/restore', { method: 'POST', body: invalid })
+      expect(rejected.status).toBe(400)
+      expect(await rejected.json()).toEqual({ error: expected })
+      expect(await readdir(join(data, 'tmp'))).toEqual([])
+      expect((await request('/api/projects/imported')).status).toBe(404)
+    }
     const upload = new FormData()
     upload.set('file', new Blob([bytes], { type: 'application/zip' }), 'fixture.zip')
     const preview = await request('/api/data/restore', { method: 'POST', body: upload })
@@ -63,6 +77,19 @@ it('backs up and previews real files before additive restore without secrets or 
       expect(await readdir(join(data, 'tmp'))).not.toContain(`restore-${token}`)
     } finally {
       clock.mockRestore()
+    }
+    const abandoned = await request('/api/data/restore', { method: 'POST', body: upload })
+    expect(abandoned.ok).toBe(true)
+    const { token: abandonedToken } = await abandoned.json()
+    const elapsed = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    try {
+      const nextPreview = await request('/api/data/restore', { method: 'POST', body: upload })
+      expect(nextPreview.ok).toBe(true)
+      const { token: nextToken } = await nextPreview.json()
+      expect(nextToken).not.toBe(abandonedToken)
+      expect(await readdir(join(data, 'tmp'))).toEqual([`restore-${nextToken}`])
+    } finally {
+      elapsed.mockRestore()
     }
     const refreshed = await request('/api/data/restore', { method: 'POST', body: upload })
     expect(refreshed.ok).toBe(true)
