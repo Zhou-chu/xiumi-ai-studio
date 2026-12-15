@@ -14,6 +14,7 @@ import { delimiter, join } from 'node:path'
 import { zipSync } from 'fflate'
 import sharp from 'sharp'
 import { portableApiUrl, verificationReportEntry, type VerificationResult } from './packageVerificationReport'
+import { portableApiRequest as api, uploadPortableFixture as upload } from './packageVerificationTransport'
 import { sharpNativePackage, windowsPowerShellOptions, windowsSystemTool } from './verifyPackageNative'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -98,29 +99,6 @@ async function start(env = ENV) {
 const timeout = <T>(p: Promise<T>, ms: number, what: string) => Promise.race([p, new Promise<never>((_, j) => setTimeout(() => j(new Error(`超时：${what}`)), ms))])
 const portOpen = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) }).then(() => true, () => false)
 const exeProcesses = () => execFileSync(windowsSystemTool('tasklist'), ['/FI', 'IMAGENAME eq Xiora AI Studio.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes('Xiora AI Studio.exe')).length
-
-async function api(url: string, path: string, init: RequestInit & { json?: unknown } = {}) {
-  const headers: Record<string, string> = { origin: url, ...(init.headers as Record<string, string>) }
-  let body = init.body
-  if (init.json !== undefined) {
-    headers['content-type'] = 'application/json'
-    body = JSON.stringify(init.json)
-  }
-  const r = await fetch(portableApiUrl(url, path), { ...init, headers, body, redirect: 'error' })
-  const text = await r.text()
-  let data: any = text
-  try {
-    data = JSON.parse(text)
-  } catch {
-    /* 非 JSON */
-  }
-  return { status: r.status, data, type: r.headers.get('content-type') ?? '' }
-}
-const upload = (url: string, path: string, field: string, name: string, data: Buffer | string, type: string) => {
-  const fd = new FormData()
-  fd.append(field, new Blob([typeof data === 'string' ? data : new Uint8Array(data)], { type }), name)
-  return api(url, path, { method: 'POST', body: fd })
-}
 
 /** 最小的 docx（mammoth 可读） */
 function makeDocx(text: string) {
