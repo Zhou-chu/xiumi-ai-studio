@@ -107,6 +107,15 @@ const expand = (v: string) => {
   return [t, r, b, l]
 }
 
+/** Radius shorthand can describe four distinct corners on each axis. */
+function radiusAxes(value: string): string[][] | null {
+  const axes = value.split('/')
+  if (axes.length > 2) return null
+  const groups = axes.map((axis) => axis.trim().split(/\s+/))
+  if (groups.some((tokens) => tokens.length > 4 || tokens.some((token) => !/^(?:0(?:\.0+)?|(?:\d+(?:\.\d+)?|\.\d+)(?:[a-z]+|%))$/i.test(token)))) return null
+  return groups.map(([tl, tr = tl, br = tl, bl = tr]) => [tl, tr, br, bl])
+}
+
 /** 外壳样式拆到多块时：上内边距/上边框/上圆角只留给第一块，下方的只留给最后一块 */
 function pieceStyle(style: string, first: boolean, last: boolean): string {
   const decls = new Map<string, string>()
@@ -127,9 +136,12 @@ function pieceStyle(style: string, first: boolean, last: boolean): string {
     decls.set('border-left', border).set('border-right', border).set('border-top', border).set('border-bottom', border)
   }
   const radius = decls.get('border-radius')
-  if (radius) {
-    const r = radius.split(/\s+/)[0]
-    decls.set('border-radius', `${first ? r : 0} ${first ? r : 0} ${last ? r : 0} ${last ? r : 0}`)
+  const axes = radius ? radiusAxes(radius) : null
+  if (axes) {
+    const outer = axes.map(([tl, tr, br, bl]) => [
+      first ? tl : '0', first ? tr : '0', last ? br : '0', last ? bl : '0',
+    ].join(' '))
+    decls.set('border-radius', outer.join(' / '))
   }
   if (!first) for (const k of ['padding-top', 'margin-top']) if (decls.has(k)) decls.set(k, '0')
   if (!last) for (const k of ['padding-bottom', 'margin-bottom']) if (decls.has(k)) decls.set(k, '0')
@@ -166,6 +178,12 @@ const SPLIT_MIN = 20_000
 function shellOk(el: Element) {
   if (!['section', 'div'].includes(el.tagName.toLowerCase())) return false
   const st = el.getAttribute('style') ?? ''
+  // Cannot safely redistribute cascade-dependent radius values or corner overrides.
+  if (/(^|;)\s*border-[a-z-]+-radius\s*:/i.test(st)) return false
+  for (const declaration of splitDecls(st)) {
+    const match = /^\s*border-radius\s*:\s*(.*)$/i.exec(declaration)
+    if (match && !radiusAxes(match[1])) return false
+  }
   if (/transform|display:\s*(inline-)?grid|box-shadow|border-(style|width|color|image)\s*:/i.test(st)) return false
   if (/(^|;)\s*(height|max-height)\s*:\s*\d/i.test(st)) return false
   if (/background(-image)?\s*:[^;]*url\(/i.test(st) && !/background-repeat\s*:\s*repeat(-y)?\s*(;|!|$)|background\s*:[^;]*\brepeat-y\b/i.test(st)) return false

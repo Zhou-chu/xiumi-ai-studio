@@ -138,3 +138,35 @@ describe('copied reader article layouts', () => {
     expect(markdown.split('\n\n')).toEqual(['# 未命名推文', '- 照片清单', '![](https://example.com/checkin.jpg)', '前言 活动照', '![](https://example.com/meeting.jpg)', '后记', '普通小标题'])
   })
 })
+
+describe('rounded imported card edges', () => {
+  it.each([
+    ['8px', '8px 8px 0 0', '0 0 8px 8px'],
+    ['8px 12%', '8px 12% 0 0', '0 0 8px 12%'],
+    ['8px 12px 16px', '8px 12px 0 0', '0 0 16px 12px'],
+    ['8px 12px 16px 20px', '8px 12px 0 0', '0 0 16px 20px'],
+    ['8px/12%', '8px 8px 0 0 / 12% 12% 0 0', '0 0 8px 8px / 0 0 12% 12%'],
+    ['8px 10px / 12px 14px 16px', '8px 10px 0 0 / 12px 14px 0 0', '0 0 8px 10px / 0 0 16px 14px'],
+  ])('preserves the physical outer corners for %s', (radius, first, last) => {
+    const html = `<section style="background:#eee;border-radius:${radius}"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p><p style="background:#ccc">返程</p></section>`
+    const parts = splitHtmlBlock(createBlock('html', { html }), parse)!
+    expect(parts).toHaveLength(3)
+    const styles = parts.map(part => part.props.html.match(/border-radius:\s*([^;"]+)/)?.[1])
+    expect(styles[0]).toBe(first)
+    expect(styles[1]).toMatch(/^0 0 0 0(?: \/ 0 0 0 0)?$/)
+    expect(styles[2]).toBe(last)
+    expect(parts.map(part => root(part.props.html).textContent)).toEqual(['行前', '途中', '返程'])
+  })
+
+  it.each(['var(--card-radius)', 'calc(1em + 2px)', 'inherit', '8px / 12px / 16px', '1px 2px 3px 4px 5px'])('keeps a card intact when %s cannot be resolved locally', radius => {
+    const html = `<section style="background:#eee;border-radius:${radius}"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p></section>`
+    expect(splitHtmlBlock(createBlock('html', { html }), parse)).toBeNull()
+    expect(serialized(articleToHtmlBlocks(root(html)))).toContain(radius)
+  })
+})
+
+it('keeps a card intact when individual corners have cascade overrides', () => {
+  const html = '<section style="background:#eee;border-radius:8px;border-bottom-left-radius:20px"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p></section>'
+  expect(splitHtmlBlock(createBlock('html', { html }), parse)).toBeNull()
+  expect(serialized(articleToHtmlBlocks(root(html)))).toContain('border-bottom-left-radius:20px')
+})
