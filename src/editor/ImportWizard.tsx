@@ -643,8 +643,9 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
                     accept=".docx,.md,.markdown,.txt"
                     hidden
                     onChange={(e) => {
-                      const file = e.target.files?.[0]
+                      const file = e.currentTarget.files?.[0]
                       if (!file) return
+                      e.currentTarget.value = ''
                       void run(async () => {
                         const r = await api.importFile(file)
                         applyFileText(r.text, text)
@@ -662,14 +663,16 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
                     accept="image/*"
                     multiple
                     hidden
-                    onChange={(e) =>
-                      e.target.files?.length &&
-                      run(async () => {
-                        const r = await api.uploadAssets(e.target.files!)
+                    onChange={(e) => {
+                      const files = Array.from(e.currentTarget.files ?? [])
+                      if (!files.length) return
+                      e.currentTarget.value = ''
+                      void run(async () => {
+                        const r = await api.uploadAssets(files)
                         setImages((x) => [...x, ...r])
                         window.dispatchEvent(new Event('assets-changed'))
                       }, '上传图片…')
-                    }
+                    }}
                     data-testid="import-images"
                   />
                   🖼 添加照片（可多选）

@@ -376,3 +376,40 @@ it.each([false, true])('persists the latest module choice after a pending save s
  expect(writes()).toHaveLength(2)
  expect(writes()[1][1].memory).not.toEqual(first)
 })
+
+it.each(['import-file', 'import-images'] as const)('clears the %s picker immediately so the same selection can be retried after a failure', async (id) => {
+ const documentPicker = id === 'import-file'
+ const endpoint = documentPicker ? vi.mocked(api.importFile) : vi.mocked(api.uploadAssets)
+ endpoint.mockRejectedValueOnce(new Error('第一次导入失败'))
+ vi.mocked(api.importFile).mockResolvedValue({ text: '# 重试成功', assets: [] } as Awaited<ReturnType<typeof api.importFile>>)
+ vi.mocked(api.uploadAssets).mockResolvedValue([asset])
+ await render({ initialText: text })
+ const picker = host.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)!
+ const file = new File(['synthetic'], documentPicker ? '纪要.md' : '活动.png', { type: documentPicker ? 'text/markdown' : 'image/png' })
+ // A browser suppresses change when a re-picked file leaves the input value unchanged.
+ let selectedPath = ''
+ let files: File[] = []
+ Object.defineProperties(picker, {
+   value: { configurable: true, get: () => selectedPath, set: (v: string) => { selectedPath = v; if (!v) files = [] } },
+   files: { configurable: true, get: () => files },
+ })
+ const selectSame = async () => {
+   if (selectedPath) return
+   selectedPath = '/synthetic/' + file.name
+   files = [file]
+   await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+   await flush()
+ }
+ await selectSame()
+ expect(useStore.getState().toast?.text).toContain('第一次导入失败')
+ expect(picker.value).toBe('')
+ await selectSame()
+ expect(endpoint).toHaveBeenCalledTimes(2)
+ if (documentPicker) {
+   expect(api.importFile).toHaveBeenLastCalledWith(file)
+   expect(host.querySelector<HTMLTextAreaElement>('[data-testid="import-text"]')?.value).toContain('重试成功')
+ } else {
+   expect(api.uploadAssets).toHaveBeenLastCalledWith([file])
+   expect(host.textContent).toContain('图片 1 张')
+ }
+})
