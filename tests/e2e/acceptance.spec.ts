@@ -175,14 +175,28 @@ test('拖拽添加与排序、撤销重做、保存后刷新仍在', async ({ pa
   await second.click()
   const handle = second.locator('.block-toolbar .drag')
   const cover = page.locator('[data-testid=canvas] [data-block-type]').first()
+  // Recreate a scroll position with the cover above the visible canvas.
+  await cover.evaluate(el => {
+    const canvas = el.closest('.canvas-scroll')!
+    const box = el.getBoundingClientRect()
+    canvas.scrollTop += box.top - canvas.getBoundingClientRect().top + box.height * 0.7
+  })
+  // Scroll as a user would before dragging, then measure both endpoints.
+  await cover.scrollIntoViewIfNeeded()
   const hb = (await handle.boundingBox())!
   const cb = (await cover.boundingBox())!
+  const inCanvas = (y: number) => cover.evaluate((el, y0) => {
+    const canvas = el.closest('.canvas-scroll')!.getBoundingClientRect()
+    return y0 >= canvas.top && y0 < canvas.bottom && y0 >= 0 && y0 < window.innerHeight
+  }, y)
+  expect(await inCanvas(hb.y + hb.height / 2), '可见的拖拽手柄').toBe(true)
+  expect(await inCanvas(cb.y + 10), '可见的封面投放点').toBe(true)
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
   await page.mouse.down()
   await page.mouse.move(hb.x + hb.width / 2, hb.y - 20, { steps: 5 })
   await page.mouse.move(cb.x + cb.width / 2, cb.y + 10, { steps: 15 })
   await page.mouse.up()
-  await expect.poll(async () => (await blockTypes(page))[0]).toBe(before[1])
+  await expect.poll(() => blockTypes(page)).toEqual([before[1], before[0], ...before.slice(2), 'timeline'])
 
   await waitSaved(page)
   const after = await blockTypes(page)
