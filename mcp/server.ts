@@ -300,6 +300,25 @@ export function createMcpHttpServer(token?: string) {
   })
 }
 
+/** Decode complete newline-delimited requests across arbitrary input chunks. */
+export function createMcpStdioDecoder(write: (line: string) => void) {
+  let buf = ''
+  return (chunk: string) => {
+    buf += chunk
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (!line) continue
+      let msg: unknown
+      try { msg = JSON.parse(line) } catch { write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'); continue }
+      void dispatchRpc(msg).then((out) => {
+        if (out && (!Array.isArray(out) || out.length)) write(JSON.stringify(out) + '\n')
+      })
+    }
+  }
+}
+
 function runCli() {
   const httpIndex = process.argv.indexOf('--http')
   if (httpIndex >= 0) {
@@ -312,22 +331,8 @@ function runCli() {
       console.error(`Xiora MCP（HTTP）已在 http://127.0.0.1:${actual} 监听：POST /mcp · POST /call/<工具> · GET /tools`)
     })
   } else {
-    let buf = ''
     process.stdin.setEncoding('utf8')
-    process.stdin.on('data', (chunk) => {
-      buf += chunk
-      let i: number
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim()
-        buf = buf.slice(i + 1)
-        if (!line) continue
-        let msg: any
-        try { msg = JSON.parse(line) } catch { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'); continue }
-        void dispatchRpc(msg).then((out) => {
-          if (out && (!Array.isArray(out) || out.length)) process.stdout.write(JSON.stringify(out) + '\n')
-        })
-      }
-    })
+    process.stdin.on('data', createMcpStdioDecoder((line) => process.stdout.write(line)))
     console.error('Xiora MCP（stdio）已就绪')
   }
 }

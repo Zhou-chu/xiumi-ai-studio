@@ -80,3 +80,32 @@ it('distinguishes unfinished JSON from valid JSON without a request method', asy
   expect(invalid.status).toBe(200)
   expect(await invalid.json()).toMatchObject({ id: null, error: { code: -32600 } })
 })
+
+it('a stdio client can split a request across reads and send a mixed batch on the next line', async () => {
+  const { createMcpStdioDecoder } = await import('../../mcp/server')
+  expect(typeof createMcpStdioDecoder).toBe('function')
+  const lines: string[] = []
+  const consume = createMcpStdioDecoder(line => lines.push(line))
+
+  consume('  \n{"jsonrpc":"2.0","id":"启动","meth')
+  expect(lines).toEqual([])
+  consume('od":"ping"}\r\n')
+  await expect.poll(() => lines.map(line => JSON.parse(line))).toEqual([{ jsonrpc: '2.0', id: '启动', result: {} }])
+
+  consume('{"invalid":\n')
+  consume('[{"method":"notifications/initialized"},{"id":0,"method":"ping"}]\n')
+  await expect.poll(() => lines.map(line => JSON.parse(line)).slice(1)).toMatchObject([
+    { id: null, error: { code: -32700 } },
+    [{ id: 0, result: {} }],
+  ])
+})
+
+it('stdio emits no blank reply for notifications and continues with the next request', async () => {
+  const { createMcpStdioDecoder } = await import('../../mcp/server')
+  const lines: string[] = []
+  const consume = createMcpStdioDecoder(line => lines.push(line))
+  consume('{"method":"notifications/initialized"}\n[{"method":"notifications/initialized"}]\n')
+  consume('{"id":1,"method":"tools/list"}\n')
+  await expect.poll(() => lines.length).toBe(1)
+  expect(JSON.parse(lines[0])).toMatchObject({ id: 1, result: { tools: expect.any(Array) } })
+})
