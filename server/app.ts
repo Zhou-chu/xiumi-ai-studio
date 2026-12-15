@@ -219,7 +219,7 @@ export function createApp(opts: AppOptions = {}) {
   }))
   // 编辑回放：文字栅格图（data URL）→ /media/rp-*.png，之后走和普通图片相同的微信上传
   app.post('/api/replay/glyphs', h(async (req, res) => {
-    const images: unknown[] = Array.isArray(req.body.images) ? req.body.images.slice(0, 800) : []
+    const images: unknown[] = Array.isArray(req.body?.images) ? req.body.images.slice(0, 800) : []
     const map: Record<string, string> = {}
     for (const d of images) {
       if (typeof d !== 'string') continue

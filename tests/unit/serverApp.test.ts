@@ -6,15 +6,16 @@ import { join } from 'node:path'
 
 const state = vi.hoisted(() => ({ root: '', docs: new Map<string, Map<string, any>>() }))
 const boundary = vi.hoisted(() => ({
-  assets: { listAssets: vi.fn(), saveAsset: vi.fn(), cropAsset: vi.fn(), deleteAsset: vi.fn(), variantPath: vi.fn() },
+  assets: { listAssets: vi.fn(), saveAsset: vi.fn(), cropAsset: vi.fn(), deleteAsset: vi.fn(), variantPath: vi.fn(), saveGlyph: vi.fn() },
   components: { listComponents: vi.fn(), saveComponent: vi.fn(), updateComponent: vi.fn(), removeComponent: vi.fn() },
   ai: { aiStatus: vi.fn(), chatJson: vi.fn(), discoverModels: vi.fn(), testConnection: vi.fn() },
   settings: { publicAiSettings: vi.fn(), saveAiSettings: vi.fn(), resolveDraftProfile: vi.fn() },
   wechat: { wechatStatus: vi.fn(), validateDraft: vi.fn(), uploadContentImage: vi.fn(), uploadCover: vi.fn(), addDraft: vi.fn() },
-  safeFetch: vi.fn(), importFile: vi.fn(), importArticleImages: vi.fn(), probeEfforts: vi.fn(),
+  open: vi.fn(), safeFetch: vi.fn(), importFile: vi.fn(), importArticleImages: vi.fn(), probeEfforts: vi.fn(),
   editPrompt: vi.fn(), scopeEditResult: vi.fn(), suggestionPrompt: vi.fn(), readSuggestion: vi.fn(),
 }))
 vi.mock('../../server/assets', () => boundary.assets)
+vi.mock('../../server/systemOpen', () => ({ requestSystemOpen: boundary.open }))
 vi.mock('../../server/components', () => boundary.components)
 vi.mock('../../server/ai', () => ({ ...boundary.ai, COPY_SYSTEM: 'copy', DESIGN_SYSTEM: 'design', EDIT_SYSTEM: 'edit', ENRICH_SYSTEM: 'enrich', OUTLINE_SYSTEM: 'outline', PLACE_SYSTEM: 'place' }))
 vi.mock('../../server/settings', () => boundary.settings)
@@ -397,4 +398,59 @@ it('normal request-body close must not abort a live suggestion; model failures s
  boundary.ai.chatJson.mockImplementationOnce(async(_s,_u,opts)=>{modelSignal=opts.signal;await new Promise(r=>setTimeout(r,10));expect(modelSignal?.aborted).toBe(false);throw Object.assign(new Error('provider failed'),{status:502})})
  const result=await json('/api/ai/suggest-instruction','POST',{context:{blocks:[]}})
  expect(result.status).toBe(502);expect(modelSignal?.aborted).toBe(false)
+})
+
+describe('desktop and replay HTTP boundaries', () => {
+  it.each([
+    { input: undefined, name: 'no body' }, { input: { images: 'not a list' }, name: 'non-array selection' },
+  ])('treats absent glyph image lists as empty ($name)', async ({ input }) => {
+    expect(await json('/api/replay/glyphs', 'POST', input)).toEqual({ status: 200, body: {} })
+    expect(boundary.assets.saveGlyph).not.toHaveBeenCalled()
+  })
+
+  it('publishes only successfully stored glyphs and caps batch work at 800 entries', async () => {
+    boundary.assets.saveGlyph
+      .mockResolvedValueOnce('rp-canvas.png')
+      .mockResolvedValueOnce(null)
+    const images = ['stored', null, 'unsupported', ...Array(797).fill(false), 'beyond-budget']
+    expect(await json('/api/replay/glyphs', 'POST', { images })).toEqual({
+      status: 200, body: { stored: '/media/rp-canvas.png?w=2400' },
+    })
+    expect(boundary.assets.saveGlyph.mock.calls).toEqual([['stored'], ['unsupported']])
+  })
+
+  it('does not fall back to the browser for a mistyped API route', async () => {
+    await mkdir(join(state.root, 'dist'), { recursive: true })
+    await writeFile(join(state.root, 'dist', 'index.html'), '<main>synthetic editor</main>')
+    const instance = createApp({ port: () => 6123 })
+    const listener = instance.listen(0, '127.0.0.1')
+    try {
+      await once(listener, 'listening')
+      const address = listener.address()
+      if (!address || typeof address === 'string') throw Error('no port')
+      const base = 'http://127.0.0.1:' + address.port
+      const read = (path: string) => fetch(base + path, { signal: AbortSignal.timeout(5000) })
+      expect(await read('/projects/synthetic').then(r => r.text())).toContain('synthetic editor')
+      expect((await read('/api/nonexistent')).status).toBe(404)
+      expect(await read('/api/app/info').then(r => r.json())).toMatchObject({ port: 6123, canQuit: false })
+    } finally {
+      await new Promise<void>((resolve, reject) => listener.close(e => e ? reject(e) : resolve()))
+      await rm(join(state.root, 'dist'), { recursive: true, force: true })
+    }
+  })
+
+  it('rejects empty and unknown app-open targets without an OS action', async () => {
+    for (const body of [undefined, {}, { target: 'nonsense' }]) {
+      expect(await json('/api/app/open', 'POST', body)).toEqual({ status: 400, body: { error: '未知的目标' } })
+    }
+    expect(boundary.open).not.toHaveBeenCalled()
+  })
+
+  it('requires the migrated data location on both preview and apply', async () => {
+    for (const operation of ['preview', 'apply']) {
+      expect(await json('/api/data/migrate/' + operation, 'POST')).toEqual({
+        status: 400, body: { error: '请填写旧版本所在的文件夹' },
+      })
+    }
+  })
 })
