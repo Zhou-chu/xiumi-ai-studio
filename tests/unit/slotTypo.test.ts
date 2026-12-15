@@ -129,3 +129,43 @@ it('reads explicit decoration and inherited oblique styles in imported paragraph
   const html = '<p style="font-style:oblique;text-decoration-line:underline line-through"><span style="font-style:inherit">导入的活动说明</span></p>'
   expect(slotTypos(html, parse).t0).toMatchObject({ italic: true, underline: true, strike: true })
 })
+
+it.each([
+  ['1em auto 12px', '1em', 'auto', '12px', 'auto'],
+  ['2% 5px 12px 3rem', '2%', '5px', '12px', '3rem'],
+  ['calc(1em + 2px) auto 12px 4%', 'calc(1em + 2px)', 'auto', '12px', '4%'],
+])('preserves untouched imported margin sides in %s when changing paragraph spacing', (margin, top, right, bottom, left) => {
+  const html = `<p style="margin:${margin};color:#222">活动正文</p><p style="margin:6px">相邻正文</p>`
+  expect(slotTypos(html, parse).t0?.paraSpacing).toBe(Number.parseFloat(bottom))
+  const changed = setSlotTypo(html, 't0', { paraSpacing: 18 }, parse)
+  const [edited, adjacent] = Array.from(parse(changed).querySelectorAll('p'))
+  expect(edited.style.marginTop).toBe(top)
+  expect(edited.style.marginRight).toBe(right)
+  expect(edited.style.marginLeft).toBe(left)
+  expect(edited.style.marginBottom).toBe('18px')
+  expect(edited.style.color).toBe('rgb(34, 34, 34)')
+  expect(adjacent.getAttribute('style')).toBe('margin:6px')
+})
+
+it('reads effective shorthand and preserves important sides when resetting horizontal margins', () => {
+  const html = '<p style="margin-left:99px; margin:1em auto 12px !important; margin-top:6px">活动正文</p>'
+  const next = setSlotTypo(html, 't0', { sideMargin: null }, parse)
+  const p = parse(next).querySelector('p')!
+  expect(p.style.marginLeft).toBe('')
+  expect(p.style.marginRight).toBe('')
+  expect(p.style.marginTop).toBe('1em')
+  expect(p.style.getPropertyPriority('margin-top')).toBe('important')
+  expect(p.style.marginBottom).toBe('12px')
+})
+
+it('keeps a custom-property margin shorthand while overriding or resetting just one side', () => {
+  const html = '<p style="--card-space:1em auto 12px;margin:var(--card-space) !important;color:#222">活动正文</p>'
+  const changed = setSlotTypo(html, 't0', { paraSpacing: 18 }, parse)
+  expect(changed).toContain('margin:var(--card-space) !important')
+  expect(changed).toContain('margin-bottom: 18px !important')
+  expect(slotTypos(changed, parse).t0?.paraSpacing).toBe(18)
+  const reset = setSlotTypo(changed, 't0', { paraSpacing: null }, parse)
+  expect(reset).toContain('margin:var(--card-space) !important')
+  expect(reset).toContain('margin-bottom: initial !important')
+  expect(slotTypos(reset, parse).t0?.paraSpacing).toBeNull()
+})

@@ -718,21 +718,63 @@ function inherited<T>(start: Element | null, root: Element, pick: (el: Element) 
   return undefined
 }
 
-type Sides = { top: number | null; right: number | null; bottom: number | null; left: number | null }
+const MARGIN_SIDES = ['top', 'right', 'bottom', 'left'] as const
+type MarginSide = typeof MARGIN_SIDES[number]
+type MarginValue = { raw: string; important: boolean }
 
-/** 外边距简写（1~4 个值）和单边写法合并后的四边值 */
-function marginOf(el: Element): Sides {
-  const out: Sides = { top: null, right: null, bottom: null, left: null }
-  const short = declOf(el, 'margin').split(/\s+/).filter(Boolean).map(pxOf)
-  if (short.length && short.length <= 4 && short.every((v) => v !== null)) {
-    const [a, b = a, c = a, d = b] = short as number[]
-    Object.assign(out, { top: a, right: b, bottom: c, left: d })
+function marginTokens(value: string) {
+  const tokens: string[] = []
+  let start = 0, depth = 0
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index]
+    if (char === '(') depth++
+    if (char === ')') depth--
+    if (depth === 0 && /\s/.test(char)) {
+      if (start < index) tokens.push(value.slice(start, index))
+      start = index + 1
+    }
   }
-  for (const side of ['top', 'right', 'bottom', 'left'] as const) {
-    const v = declOf(el, `margin-${side}`)
-    if (v) out[side] = pxOf(v)
+  if (start < value.length) tokens.push(value.slice(start))
+  return depth === 0 ? tokens : []
+}
+
+/** Resolve declarations in CSS source order without losing units or priority. */
+function marginOf(el: Element) {
+  const sides: Partial<Record<MarginSide, MarginValue>> = {}
+  let opaque: MarginValue | undefined
+  const put = (side: MarginSide, value: MarginValue) => {
+    if (!sides[side]?.important || value.important) sides[side] = value
   }
-  return out
+  for (const declaration of splitDecls(styleOf(el))) {
+    const colon = declaration.indexOf(':')
+    if (colon < 0) continue
+    const prop = declaration.slice(0, colon).trim().toLowerCase()
+    const rawValue = declaration.slice(colon + 1).trim()
+    const important = /!\s*important$/i.test(rawValue)
+    const raw = rawValue.replace(/!\s*important$/i, '').trim()
+    if (!raw) continue
+    const side = MARGIN_SIDES.find(candidate => prop === `margin-${candidate}`)
+    if (side) {
+      if (!opaque?.important || important) put(side, { raw, important })
+    }
+    else if (prop === 'margin') {
+      const tokens = marginTokens(raw)
+      if (tokens.length < 1 || tokens.length > 4) continue
+      // A custom property can supply several sides; keep the shorthand intact.
+      if (/\bvar\(/i.test(raw)) {
+        if (!opaque?.important || important) opaque = { raw, important }
+        for (const side of MARGIN_SIDES) if (!sides[side]?.important || important) delete sides[side]
+        continue
+      }
+      const [a, b = a, c = a, d = b] = tokens
+      if (opaque?.important && !important) continue
+      opaque = undefined
+      for (const [index, value] of [a, b, c, d].entries()) {
+        put(MARGIN_SIDES[index], { raw: value, important })
+      }
+    }
+  }
+  return { sides, opaque }
 }
 
 function readTypo(node: Node, root: Element): SlotTypo {
@@ -762,7 +804,9 @@ function readTypo(node: Node, root: Element): SlotTypo {
     return v ? pxOf(v) ?? undefined : undefined
   })
   const host = node.nodeType === 1 ? alignHost(node) : null
-  const m = host ? marginOf(host) : null
+  const m = host ? marginOf(host).sides : null
+  const left = pxOf(m?.left?.raw.toLowerCase() ?? '')
+  const right = pxOf(m?.right?.raw.toLowerCase() ?? '')
   return {
     size,
     italic: inherited(textStart, root, (el) => {
@@ -775,8 +819,8 @@ function readTypo(node: Node, root: Element): SlotTypo {
     strike: decorated('line-through', ['s', 'del', 'strike']),
     lineHeight: lh === undefined ? null : r2(lh),
     letterSpacing: ls ?? null,
-    paraSpacing: m ? m.bottom : null,
-    sideMargin: m && m.left !== null && m.left === m.right ? m.left : null,
+    paraSpacing: pxOf(m?.bottom?.raw.toLowerCase() ?? ''),
+    sideMargin: left !== null && left === right ? left : null,
   }
 }
 
@@ -872,23 +916,30 @@ export function setSlotTypo(html: string, id: string, patch: TypoPatch, parse: P
       if (v !== null) setDecl(host, 'line-height', String(r2(clamp(v, TYPO_LIMITS.lineHeight))))
     }
     if (has('paraSpacing') || has('sideMargin')) {
-      // 外边距简写会盖住单边写法，先拆成四边再改
-      const m = marginOf(host)
-      removeDecl(host, 'margin')
-      for (const [side, v] of Object.entries(m)) if (v !== null) setDecl(host, `margin-${side}`, `${v}px`)
-      if (has('paraSpacing')) {
-        const v = numOrNull(patch.paraSpacing)
-        removeDecl(host, 'margin-bottom')
-        if (v !== null) setDecl(host, 'margin-bottom', `${r2(clamp(v, TYPO_LIMITS.paraSpacing))}px`)
+      const { sides, opaque } = marginOf(host)
+      const write = (side: MarginSide, value: string, important: boolean) =>
+        setDecl(host, `margin-${side}`, important ? `${value} !important` : value)
+      const edit = (side: MarginSide, v: number | null, range: readonly [number, number]) => {
+        if (opaque) removeDecl(host, `margin-${side}`)
+        if (v === null && !opaque) delete sides[side]
+        else sides[side] = { raw: v === null ? 'initial' : `${r2(clamp(v, range))}px`, important: Boolean(opaque?.important) }
+        if (opaque) {
+          const next = sides[side]!
+          write(side, next.raw, next.important)
+        }
       }
+      if (has('paraSpacing')) edit('bottom', numOrNull(patch.paraSpacing), TYPO_LIMITS.paraSpacing)
       if (has('sideMargin')) {
         const v = numOrNull(patch.sideMargin)
-        removeDecl(host, 'margin-left')
-        removeDecl(host, 'margin-right')
-        if (v !== null) {
-          const px = `${r2(clamp(v, TYPO_LIMITS.sideMargin))}px`
-          setDecl(host, 'margin-left', px)
-          setDecl(host, 'margin-right', px)
+        edit('left', v, TYPO_LIMITS.sideMargin)
+        edit('right', v, TYPO_LIMITS.sideMargin)
+      }
+      if (!opaque) {
+        removeDecl(host, 'margin')
+        for (const side of MARGIN_SIDES) removeDecl(host, `margin-${side}`)
+        for (const side of MARGIN_SIDES) {
+          const next = sides[side]
+          if (next) write(side, next.raw, next.important)
         }
       }
     }
