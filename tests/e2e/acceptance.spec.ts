@@ -115,8 +115,26 @@ test('三种排版结构不同，且都使用了全部 10 张图', async ({ page
       await expect(page.locator('.import-step .hint')).toContainText('图片 10 张')
       await page.getByTestId('generate').click()
     }
-    await page.getByTestId(`choose-${id}`).click()
-    await waitSaved(page)
+    const existing = await page.request.get('/api/projects')
+    expect(existing.ok()).toBe(true)
+    const existingIds = new Set((await existing.json() as { id: string }[]).map(project => project.id))
+    const origin = new URL(page.url()).origin
+    const [receipt] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url())
+        const match = /^\/api\/projects\/([\w-]+)$/.exec(url.pathname)
+        return url.origin === origin && response.request().method() === 'PUT' &&
+          !!match && !existingIds.has(match[1])
+      }, { timeout: 10_000 }),
+      page.getByTestId(`choose-${id}`).click(),
+    ])
+    expect(receipt.ok(), `保存版式 ${id}`).toBe(true)
+    const selected = receipt.request().postDataJSON() as { blocks: { type: string }[] }
+    // Wait for the chosen document to render, not just for the previous draft's
+    // green save badge. The runner can be busy decoding the ten local photos.
+    await expect.poll(() => blockTypes(page), { timeout: 10_000 }).toEqual(selected.blocks.map(block => block.type))
+    await expect(page.getByRole('dialog', { name: 'AI 一键排版' })).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByTestId('save-status')).toHaveText('已保存')
     signatures.push((await blockTypes(page)).join(','))
     // 视觉回归：展开滚动容器、隐藏面板与提示，画布完整渲染后与基线比较（首次运行生成基线）
     const printCss = await page.addStyleTag({ content: '.app{height:auto}.workspace{display:block}.panel,.toast,.toolbar{display:none!important}.canvas-scroll{overflow:visible}' })
