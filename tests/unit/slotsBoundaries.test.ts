@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
-import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, skeleton, isPhotoSlot, fitOf, setSlotColor, slotColors, setSlotAlign, slotTypos, removeImage } from '../../src/core/slots'
+import { extractSlots, fillSlots, slotRawTexts, extractFrames, extractSingleFrames, backgroundPhotos, nestInto, setBackgroundPhoto, slotAligns, setSlotAlignment, removeBackgroundPhotos, skeleton, isPhotoSlot, fitOf, setSlotColor, slotColors, setSlotAlign, slotTypos, setSlotTypo, removeImage } from '../../src/core/slots'
 const parse=(s:string)=>new JSDOM(s).window.document
 afterEach(()=>vi.unstubAllGlobals())
 describe('slot DOM edge cases',()=>{
@@ -201,4 +201,27 @@ it('keeps a repeated slideshow photo synchronized without replacing a different 
   const title = [...parse(next).querySelectorAll('section')].find(el => el.textContent === '相邻标题')
   expect(title?.getAttribute('style')).toContain(old)
   expect(backgroundPhotos('<p>没有背景图的普通正文</p>', parse)).toEqual([])
+})
+
+it.each([
+  ['u', 'underline', 'line-through'],
+  ['s', 'strike', 'underline'],
+  ['del', 'strike', 'underline'],
+  ['strike', 'strike', 'underline'],
+] as const)('can turn off imported <%s> decoration without changing other typography', (tag, key, keep) => {
+  const imported = `<p id="editable"><${tag} style="font-size:20px"><span style="text-decoration:${keep}">导入的活动标题文字</span></${tag}></p><p id="neighbor"><u>相邻内容</u></p>`
+  const remaining = key === 'underline' ? 'strike' : 'underline'
+  expect(slotTypos(imported, parse)).toMatchObject({t0: {[key]: true, [remaining]: true}})
+  const result = setSlotTypo(imported, 't0', {[key]: false}, parse)
+  const doc = parse(result)
+  expect(slotTypos(result, parse)).toMatchObject({t0: {[key]: false, [remaining]: true}})
+  expect(doc.querySelector('#editable')?.textContent).toBe('导入的活动标题文字')
+  expect(doc.querySelector('#editable span')?.textContent).toBe('导入的活动标题文字')
+  expect(doc.querySelector('#editable [style*="font-size"]')).not.toBeNull()
+  expect(doc.querySelector('#neighbor')?.outerHTML).toBe('<p id="neighbor"><u>相邻内容</u></p>')
+})
+
+it('does not show the underline toggle as active when imported CSS already suppresses it', () => {
+  const html = '<p><u style="text-decoration-line:none">活动正文</u></p>'
+  expect(slotTypos(html, parse).t0?.underline).toBe(false)
 })

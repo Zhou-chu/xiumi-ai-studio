@@ -738,9 +738,11 @@ function marginOf(el: Element): Sides {
 function readTypo(node: Node, root: Element): SlotTypo {
   const start = elOf(node)
   const size = inherited(start, root, (el) => pxOf(declOf(el, 'font-size')) ?? undefined) ?? null
-  const decorated = (re: RegExp, tags: string[]) => {
-    for (let el = start; el && el !== root; el = el.parentElement) {
-      if (tags.includes(tagOf(el)) || re.test(`${declOf(el, 'text-decoration')} ${declOf(el, 'text-decoration-line')}`)) return true
+  const textStart = node.nodeType === 1 ? longest(textNodes(node))?.parentElement ?? start : start
+  const decorated = (line: string, tags: string[]) => {
+    for (let el = textStart; el && el !== root; el = el.parentElement) {
+      const explicit = declOf(el, 'text-decoration-line') || declOf(el, 'text-decoration')
+      if (explicit ? explicit.split(/\s+/).includes(line) : tags.includes(tagOf(el))) return true
     }
     return false
   }
@@ -761,17 +763,16 @@ function readTypo(node: Node, root: Element): SlotTypo {
   })
   const host = node.nodeType === 1 ? alignHost(node) : null
   const m = host ? marginOf(host) : null
-  const italicStart = node.nodeType === 1 ? longest(textNodes(node))?.parentElement ?? start : start
   return {
     size,
-    italic: inherited(italicStart, root, (el) => {
+    italic: inherited(textStart, root, (el) => {
       const style = declOf(el, 'font-style')
       if (style === 'inherit' || style === 'unset') return undefined
       if (style) return /italic|oblique/.test(style)
       return el.matches('em, i') ? true : undefined
     }) ?? false,
-    underline: decorated(/underline/, ['u']),
-    strike: decorated(/line-through/, ['s', 'del', 'strike']),
+    underline: decorated('underline', ['u']),
+    strike: decorated('line-through', ['s', 'del', 'strike']),
     lineHeight: lh === undefined ? null : r2(lh),
     letterSpacing: ls ?? null,
     paraSpacing: m ? m.bottom : null,
@@ -855,7 +856,10 @@ export function setSlotTypo(html: string, id: string, patch: TypoPatch, parse: P
       const strike = has('strike') ? !!patch.strike : before.strike
       clearWithin(host, 'text-decoration', 'text-decoration-line')
       const lines = [underline && 'underline', strike && 'line-through'].filter(Boolean).join(' ')
+      // Clearing inline CSS is not enough: semantic tags still draw their default line.
+      for (const nested of host.querySelectorAll('u, s, del, strike')) setDecl(nested, 'text-decoration-line', 'none')
       if (lines) setDecl(host, 'text-decoration', lines)
+      else if (host.matches('u, s, del, strike')) setDecl(host, 'text-decoration-line', 'none')
     }
   }
 
