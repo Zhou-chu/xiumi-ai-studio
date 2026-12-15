@@ -179,3 +179,26 @@ describe('editing imported typography without changing neighboring content', () 
     expect([...result.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual(['/media/photo.jpg'])
   })
 })
+
+it('removes only the selected decorative image and ignores a stale image index', () => {
+  const html = '<section><p>活动图注</p><img src="/media/decor.png" style="width:12%"><img src="/media/campus.jpg" width="300" height="200"></section>'
+  expect(removeImage(html, 9, parse)).toBe(html)
+  const doc = parse(removeImage(html, 0, parse))
+  expect(doc.querySelector('p')?.textContent).toBe('活动图注')
+  expect([...doc.images].map(img => img.getAttribute('src'))).toEqual(['/media/campus.jpg'])
+})
+
+it('keeps a repeated slideshow photo synchronized without replacing a different photo or a caption background', () => {
+  const photo = (source: string, text = '') => `<section style="background-image:url(${source})">${text}</section>`
+  const old = '/media/slideshow.jpg'
+  const html = [photo(old), photo('/media/other.jpg'), photo(old), photo(old, '相邻标题')].join('')
+  expect(backgroundPhotos(html, parse)).toEqual([{ src: old, count: 2 }, { src: '/media/other.jpg', count: 1 }])
+  const next = setBackgroundPhoto(html, old, { src: '/media/replacement.jpg' }, { parse, ratio: 1.5 })
+  expect(backgroundPhotos(next, parse)).toEqual([
+    { src: expect.stringContaining('/media/replacement.jpg?fit=100%3A150'), count: 2 },
+    { src: '/media/other.jpg', count: 1 },
+  ])
+  const title = [...parse(next).querySelectorAll('section')].find(el => el.textContent === '相邻标题')
+  expect(title?.getAttribute('style')).toContain(old)
+  expect(backgroundPhotos('<p>没有背景图的普通正文</p>', parse)).toEqual([])
+})

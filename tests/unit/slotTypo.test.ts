@@ -104,3 +104,28 @@ it('honors explicitly upright imported text and supports styling a loose text sl
   const styled = setSlotTypo(html, 't0', { size: 18, lineHeight: 1.7, paraSpacing: 9 }, parse)
   expect(slotTypos(styled, parse)).toMatchObject({ t0: { size: 18, lineHeight: 1.7, paraSpacing: 9 }, t1: { size: null, lineHeight: null } })
 })
+
+it('converts imported pixel line heights using the actual font size or browser default', () => {
+  const html = '<p style="font-size:20px;line-height:30px;letter-spacing:normal;margin:2px 3px 4px 5px">活动导语</p><p style="line-height:24px">活动正文</p><p style="line-height:normal">活动后记</p>'
+  expect(slotTypos(html, parse)).toMatchObject({
+    t0: { size: 20, lineHeight: 1.5, letterSpacing: 0, paraSpacing: 4, sideMargin: null },
+    t1: { size: null, lineHeight: 1.5 },
+    t2: { lineHeight: null },
+  })
+})
+
+it('resets imported font and spacing settings without clearing the neighboring paragraph or top margin', () => {
+  const html = '<p style="font-size:18px;line-height:29px;margin:7px 9px 11px">本段正文</p><p style="font-size:17px;line-height:2">相邻正文</p>'
+  const clean = setSlotTypo(html, 't0', { size: null, lineHeight: null, paraSpacing: null }, parse)
+  expect(slotTypos(clean, parse)).toMatchObject({
+    t0: { size: null, lineHeight: null, paraSpacing: null, sideMargin: 9 },
+    t1: { size: 17, lineHeight: 2 },
+  })
+  expect(parse(clean).querySelector('p')?.style.marginTop).toBe('7px')
+  expect(parse(clean).querySelector('p')?.textContent).toBe('本段正文')
+})
+
+it('reads explicit decoration and inherited oblique styles in imported paragraphs', () => {
+  const html = '<p style="font-style:oblique;text-decoration-line:underline line-through"><span style="font-style:inherit">导入的活动说明</span></p>'
+  expect(slotTypos(html, parse).t0).toMatchObject({ italic: true, underline: true, strike: true })
+})
