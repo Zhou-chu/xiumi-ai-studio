@@ -122,6 +122,7 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
   const recalledFor = useRef(new Set<string>())
   /** 各模板的选择记忆（保存是异步的，连续改动以这里为准） */
   const memory = useRef(new Map<string, TemplateMemory>())
+  const memoryWrites = useRef(new Map<string, Promise<void>>())
   const lastKit = useRef<Kit | null>(null)
   /** 用户对照片的描述（按素材 id），用作图注，也发给 AI 帮助把照片放到对应段落 */
   const [notes, setNotes] = useState<Record<string, string>>({})
@@ -250,11 +251,26 @@ export function ImportWizard({ onClose, initialText, initialImages, initialTempl
     const next = patch(before)
     if (JSON.stringify(next) === JSON.stringify(before)) return
     memory.current.set(id, next)
-    api
-      .updateTemplate(id, { memory: next })
-      // 只改了示例文字的去留时不刷新模板列表：刷新会重新解析所有模板的模块，大模板要好几秒
-      .then((t) => JSON.stringify(next.kit) !== JSON.stringify(before.kit) && setTemplates((list) => list.map((x) => (x.id === id ? { ...x, memory: t.memory } : x))))
-      .catch((e: Error) => notify(`没能把这次的选择记到模板上：${e.message}`, 'error'))
+    // Each request replaces the entire memory. Keep writes ordered per template.
+    const previous = memoryWrites.current.get(id) ?? Promise.resolve()
+    const write = previous
+      .then(() => api.updateTemplate(id, { memory: next }))
+      .then((t) => {
+        if (memory.current.get(id) !== next) return
+        // Sample-only changes need no template reparse.
+        setTemplates((list) => {
+          const current = list.find((entry) => entry.id === id)
+          if (!current || JSON.stringify(current.memory?.kit) === JSON.stringify(t.memory?.kit)) return list
+          return list.map((entry) => entry.id === id ? { ...entry, memory: t.memory } : entry)
+        })
+      })
+      .catch((e: Error) => {
+        if (memory.current.get(id) === next) notify(`没能把这次的选择记到模板上：${e.message}`, 'error')
+      })
+      .finally(() => {
+        if (memoryWrites.current.get(id) === write) memoryWrites.current.delete(id)
+      })
+    memoryWrites.current.set(id, write)
   }
   /** 生成或调整后：把各名称用的模块记到所选的每个模板上 */
   const rememberChoice = (c: KitChoice) => {

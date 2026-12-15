@@ -343,3 +343,36 @@ it('allows switching a role to a built-in and handles a shuffle with nothing cha
  await click('[data-testid="tune-open"]')
  expect(host.querySelector('[data-testid="block-tuner"]')).toBeNull()
 })
+
+it.each([false, true])('persists the latest module choice after a pending save settles (rejection=%s)', async (rejectFirst) => {
+ await renderTemplateVariants([templateWithBody('a', '简明模板'), templateWithBody('b', '报道模板')])
+ const row = tuningModules().findIndex(select => ['a', 'b'].every(id => [...select.options].some(option => option.value.includes(`:${id}:`))))
+ expect(row).toBeGreaterThanOrEqual(0)
+ const choose = async (id: string) => {
+   const select = tuningModules()[row]
+   const desired = [...select.options].find(option => option.value.includes(`:${id}:`))!.value
+   await act(async () => {
+     select.value = desired
+     select.dispatchEvent(new Event('change', { bubbles: true }))
+   })
+   await flush()
+   expect(tuningModules()[row].value).toBe(desired)
+ }
+ const update = vi.mocked(api.updateTemplate)
+ update.mockClear()
+ let settle = () => {}
+ const original = update.getMockImplementation()!
+ update.mockImplementation((id, patch) => id === 'a' && update.mock.calls.filter(([key]) => key === 'a').length === 1
+   ? new Promise((resolve, reject) => { settle = () => { if (rejectFirst) reject(new Error('保存暂不可用')); else void original(id, patch).then(resolve, reject) } })
+   : original(id, patch))
+ await choose('a')
+ const writes = () => update.mock.calls.filter(([id]) => id === 'a')
+ expect(writes()).toHaveLength(1)
+ const first = writes()[0][1].memory
+ await choose('b')
+ expect(writes()).toHaveLength(1)
+ await act(async () => settle())
+ await flush()
+ expect(writes()).toHaveLength(2)
+ expect(writes()[1][1].memory).not.toEqual(first)
+})
