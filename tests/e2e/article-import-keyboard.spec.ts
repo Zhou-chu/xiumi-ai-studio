@@ -44,13 +44,13 @@ test('toolbar relayout opens the existing wizard with the extracted article, not
   await page.getByRole('button', { name: /粘贴富文本（公众号/ }).click()
   await page.getByRole('textbox', { name: '粘贴文章富文本', exact: true }).evaluate(el => {
     const data = new DataTransfer()
-    data.setData('text/html', '<h2>现场测试手记</h2><p>这是一段供排版用的合成正文。</p>')
+    data.setData('text/html', '现场<span>开场说明</span>。<h2>现场测试手记</h2><p>这是一段供排版用的合成正文。</p>最后一句。')
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   })
   await page.getByTestId('mode-relayout').click()
   await page.getByTestId('article-authorized').check()
   await page.getByTestId('article-import').click()
-  await expect(page.getByTestId('import-text')).toHaveValue(/这是一段供排版用的合成正文。/)
+  await expect(page.getByTestId('import-text')).toHaveValue(/现场开场说明。\n\n## 现场测试手记\n\n这是一段供排版用的合成正文。\n\n最后一句。/)
   await expect(page.getByLabel('文章标题', { exact: true })).toHaveValue(title)
 })
 

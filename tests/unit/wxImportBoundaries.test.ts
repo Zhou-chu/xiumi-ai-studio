@@ -91,3 +91,13 @@ it('drops only the repeated article title and preserves shorter section headings
     '## 志愿服务',
   ])
 })
+
+it.each([
+  ['只粘贴了一段普通文字', ['只粘贴了一段普通文字']],
+  ['开场说明<h2>活动现场</h2>结束语', ['开场说明', '## 活动现场', '结束语']],
+  ['<section>先记录<strong>签到</strong>过程<img src="https://example.com/activity.jpg">再附上照片说明。</section>', ['先记录签到过程', '![](https://example.com/activity.jpg)', '再附上照片说明。']],
+  ['引言<!-- no output -->\n\n<p>活动正式开始。</p>尾声', ['引言', '活动正式开始。', '尾声']],
+])('does not lose unwrapped article text when converting %s to Markdown', (body, expected) => {
+  const article = extractArticle(parse('<meta property="og:title" content="活动回顾"><main id="js_content">' + body + '</main>'))
+  expect(articleToMarkdown(article).markdown.split('\n\n')).toEqual(['# 活动回顾', ...expected])
+})

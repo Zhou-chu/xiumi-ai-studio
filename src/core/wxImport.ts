@@ -400,6 +400,31 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
     }
     return 15
   }
+  const isBlock = (el: Element) => /^(p|section|h[1-6]|blockquote|ul|ol|table|figure|img)$/i.test(el.tagName) || !!el.querySelector('img')
+  const visitChildren = (parent: Element) => {
+    const nodes = Array.from(parent.childNodes)
+    const hasLooseText = nodes.some(node => node.nodeType === 3 && node.textContent?.trim())
+    let loose = ''
+    const flush = () => {
+      const prose = loose.replace(/\s+/g, ' ').trim()
+      if (prose) lines.push(prose)
+      loose = ''
+    }
+    for (const node of nodes) {
+      if (node.nodeType === 3) {
+        loose += node.textContent ?? ''
+      } else if (node.nodeType === 1) {
+        const child = node as Element
+        if (hasLooseText && !isBlock(child) && /^(a|b|br|code|em|i|span|strong|sub|sup|u)$/i.test(child.tagName)) {
+          loose += child.tagName.toLowerCase() === 'br' ? ' ' : child.textContent ?? ''
+        } else {
+          flush()
+          leaf(child)
+        }
+      }
+    }
+    flush()
+  }
   const seen = new Set<Element>()
   const leaf = (el: Element) => {
     // 只处理“段落级”元素：p、标题、或没有块级子元素的 section
@@ -437,9 +462,8 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
       seen.add(el)
       return
     }
-    const blockKids = Array.from(el.children).filter((c) => /^(p|section|h[1-6]|blockquote|ul|ol|table|figure|img)$/i.test(c.tagName) || c.querySelector('img'))
-    if (blockKids.length && !/^h[1-6]$/.test(tag)) {
-      for (const c of Array.from(el.children)) leaf(c)
+    if (Array.from(el.children).some(isBlock) && !/^h[1-6]$/.test(tag)) {
+      visitChildren(el)
       return
     }
     el.querySelectorAll('img').forEach((img) => leaf(img))
@@ -451,7 +475,7 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
     else if (tag === 'li') lines.push(`- ${t}`)
     else lines.push(heading ? `## ${t}` : t)
   }
-  for (const c of Array.from(contentLayer(a.root).layer.children)) leaf(c)
+  visitChildren(contentLayer(a.root).layer)
   // 单独一行的章节序号（“01”）并入后面的标题；与文章标题重复的标题去掉
   const merged = lines.filter((l, i) => {
     if (/^## \d{1,2}$/.test(l)) return false
