@@ -82,3 +82,12 @@ it('keeps safe ordered starts including zero but strips invalid and unrelated st
   a.root.querySelector('ol')!.setAttribute('start','bad')
   expect(articleToMarkdown(a).markdown).toContain('1. Zero')
 })
+
+it('drops only the repeated article title and preserves shorter section headings', () => {
+  const article = extractArticle(parse('<meta property="og:title" content="校园活动回顾"><div id="js_content"><h2>校园活动回顾</h2><h2>校园活动</h2><p>这一节记录校园里的活动。</p><h2>志愿服务</h2><p>另一节保留服务记录。</p></div>'))
+  expect(articleToMarkdown(article).markdown.split('\n').filter(line => line.startsWith('#'))).toEqual([
+    '# 校园活动回顾',
+    '## 校园活动',
+    '## 志愿服务',
+  ])
+})

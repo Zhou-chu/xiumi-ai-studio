@@ -455,7 +455,7 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
   // 单独一行的章节序号（“01”）并入后面的标题；与文章标题重复的标题去掉
   const merged = lines.filter((l, i) => {
     if (/^## \d{1,2}$/.test(l)) return false
-    return !(i > 0 && l.startsWith('## ') && a.title.startsWith(l.slice(3)))
+    return !(i > 0 && l.startsWith('## ') && a.title === l.slice(3))
   })
   return { markdown: merged.join('\n\n'), images: [...new Set(images)] }
 }
