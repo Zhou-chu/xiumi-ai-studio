@@ -69,9 +69,15 @@ async function compile(doc: Doc, images: 'local' | 'embed') {
   for (const u of seen) {
     if (!u.startsWith('/media/')) continue
     if (images === 'local') { map.set(u, API + u); continue }
-    const r = await fetch(API + u)
-    if (!r.ok) throw new ApiFailure(`读取图片失败 ${u}：${r.status}`)
-    map.set(u, `data:${r.headers.get('content-type') ?? 'image/jpeg'};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`)
+    try {
+      // The same deadline applies to response headers and the full image body.
+      const r = await fetch(API + u, { signal: AbortSignal.timeout(20_000) })
+      if (!r.ok) throw new ApiFailure(`读取图片失败 ${u}：${r.status}`)
+      map.set(u, `data:${r.headers.get('content-type') ?? 'image/jpeg'};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`)
+    } catch (error) {
+      if (error instanceof ApiFailure) throw error
+      throw new ApiFailure(`读取图片失败 ${u}：下载未完成，请检查本机素材服务后重试。`, { cause: error })
+    }
   }
   const r = compileDoc(doc, { mapImage: (u) => map.get(u) ?? u })
   // 与界面一致：内嵌图片用于复制粘贴，不受草稿箱接口 20,000 字符上限约束

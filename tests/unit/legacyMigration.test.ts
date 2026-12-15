@@ -240,3 +240,41 @@ it('restores the template, history, and indexed photo together into a clean libr
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('repairs a missing active model when restoring into a clean install with no local preferences', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-legacy-model-'))
+  const source = join(root, 'data')
+  const target = join(root, 'current')
+  try {
+    await mkdir(source)
+    const old = { ai: { activeId: 'deleted', profiles: [{ id: 'first' }, { id: 'second' }] } }
+    await writeFile(join(source, 'settings.json'), JSON.stringify(old))
+    const { resolveLegacy, planMerge, applyMerge } = await import('../../server/dataTools')
+    expect(resolveLegacy(source, target)).toEqual({ dataDir: source, envFile: null })
+    const plan = await planMerge(source, null, target)
+    expect(plan.ai).toEqual({ add: ['first', 'second'], skip: [], withKeys: false })
+    expect(await applyMerge(plan)).toMatchObject({ aiAdded: 2, envCopied: false })
+    expect(JSON.parse(await readFile(join(target, 'settings.json'), 'utf8')).ai).toEqual({
+      activeId: 'first', profiles: old.ai.profiles,
+    })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('keeps a model added after preview instead of replacing the newer configuration', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xiumi-legacy-late-model-'))
+  const source = join(root, 'old')
+  const target = join(root, 'current')
+  const profile = (name: string) => ({ ai: { activeId: 'env', profiles: [{ id: 'local', name }] } })
+  try {
+    await Promise.all([mkdir(source), mkdir(target)])
+    await writeFile(join(source, 'settings.json'), JSON.stringify(profile('旧版模型')))
+    const { planMerge, applyMerge } = await import('../../server/dataTools')
+    const preview = await planMerge(source, null, target)
+    expect(preview.ai.add).toEqual(['旧版模型'])
+    const newer = JSON.stringify(profile('新版模型'))
+    await writeFile(join(target, 'settings.json'), newer)
+    expect(await applyMerge(preview)).toMatchObject({ aiAdded: 0 })
+    await expect(readFile(join(target, 'settings.json'), 'utf8')).resolves.toBe(newer)
+    expect((await planMerge(source, null, target)).ai).toEqual({ add: [], skip: ['旧版模型'], withKeys: false })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

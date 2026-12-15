@@ -303,3 +303,39 @@ describe('MCP assisted authoring and recovery', () => {
     expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ doc: project, label: version.label })
   })
 })
+
+describe('offline MCP export when local image delivery is interrupted', () => {
+  const withImage: Doc = {
+    ...project,
+    blocks: [{ id: 'photo', type: 'image', props: { image: { src: '/media/meeting.jpg', alt: '活动现场' }, variant: 'full', caption: '' } }],
+  }
+
+  it.each(['before response headers', 'while downloading the response body'] as const)('reports the affected photo and never writes partial HTML when interrupted %s', async phase => {
+    const directory = await mkdtemp(join(tmpdir(), 'xiora-mcp-export-'))
+    const destination = join(directory, 'existing.html')
+    const original = 'keep the last successful export'
+    const networkError = new DOMException('The request was aborted', 'TimeoutError')
+    let signal: AbortSignal | null | undefined
+    try {
+      await writeFile(destination, original)
+      fakeApi((route, options) => {
+        if (!route.startsWith('/media/')) return Response.json(withImage)
+        signal = options?.signal
+        if (phase === 'before response headers') return Promise.reject(networkError)
+        const image = new Response(new Uint8Array([1, 2, 3]))
+        Object.defineProperty(image, 'arrayBuffer', { value: () => Promise.reject(networkError) })
+        return image
+      })
+      const result = await tool('xiumi_compile', { project_id: project.id, save_to: destination })
+      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('读取图片失败 /media/meeting.jpg') }] })
+      expect(signal).toBeInstanceOf(AbortSignal)
+      await expect(readFile(destination, 'utf8')).resolves.toBe(original)
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  it('retains the fallback MIME type if the local service returns image bytes without a media type', async () => {
+    fakeApi(route => route.startsWith('/media/') ? new Response(new Uint8Array([1, 2, 3])) : Response.json(withImage))
+    const result = await tool('xiumi_compile', { project_id: project.id })
+    expect(result.html).toContain('data:image/jpeg;base64,AQID')
+  })
+})
