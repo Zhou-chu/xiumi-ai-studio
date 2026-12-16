@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { backgroundAt, baseColor, CONTENT_W, gradientBands, layoutScene, PAD_X, resolveStyle } from '../../src/core/replay/layout'
+import { backgroundAt, baseColor, CONTENT_W, gradientBands, layoutScene, PAD_BOTTOM, PAD_X, resolveStyle } from '../../src/core/replay/layout'
 import { defaultAction, defaultReplay, makeItem, makeScene, normalizeReplay, validateReplay } from '../../src/core/replay/schema'
 
 it('hydrates an imported image and bounds its surrounding canvas and playback options', () => {
@@ -152,4 +152,70 @@ it('preserves finite playback timing and round-trips imported custom glyphs', ()
   expect(doc.playback).toEqual({ trigger: 'auto', pace: 'fast', start: 2.25, typeSpeed: 2, loop: { hold: 30 } })
   expect(doc.glyphs).toEqual({ heading: { '秀': { d: 'M0 0 L2 3 Z', adv: 1800 }, '🌱': { d: 'M1 1', adv: 3000 } } })
   expect(normalizeReplay(doc)).toEqual(doc)
+})
+
+it('repairs partial project imports while retaining valid absolute positions and explicit text settings', () => {
+  const raw = { scenes: [null, { items: 'old placeholder' }, { layout: 'absolute', items: [
+    null, { type: 'other' },
+    { type: 'text', content: '保留', frame: { x: 20, y: 30, w: 200 }, style: { stroke: '', fontWeight: '650' }, enter: 'old-transition' },
+    { type: 'title', style: { face: 'unavailable font' } },
+  ] }] }
+  expect(validateReplay(raw)).toEqual([
+    '第 1 个场景格式错误',
+    '场景 3 第 1 个元素类型无效，已移除',
+    '场景 3 第 2 个元素类型无效，已移除',
+    '场景 3 第 3 个元素的进场预设无效，已改为默认',
+    '场景 3 第 2 个元素缺少位置，按自动排版放置',
+    '场景 3 第 4 个元素缺少位置，按自动排版放置',
+  ])
+  const { scenes } = normalizeReplay(raw)
+  expect(scenes.slice(0, 2).map(scene => scene.items)).toEqual([[], []])
+  expect(scenes[2].items[0]).toMatchObject({ content: '保留', frame: { x: 20, y: 30, w: 200 }, style: { stroke: '', fontWeight: 700 } })
+  expect(scenes[2].items[0].enter).toBeUndefined()
+  expect(scenes[2].items[1].style).toBeUndefined()
+  expect(validateReplay({})).toEqual(['没有场景，已补一个默认场景'])
+})
+
+it('uses browser text when an imported font is empty or missing a character', () => {
+  expect(normalizeReplay({ glyphs: { noPaths: { '字': { d: false } } } }).glyphs).toBeUndefined()
+  const doc = defaultReplay()
+  doc.glyphs = { zcool: { '甲': { d: 'M0 0', adv: 1000 } } }
+  const item = makeItem('text', { content: '甲 乙', style: { face: 'zcool' } })
+  const text = layoutScene(makeScene([item]), doc).items[0].text
+  expect(text?.lines).toEqual(['甲 乙'])
+  expect(text?.glyphs).toBeUndefined()
+})
+
+it('shows quote attribution without clipping it and supports a quote without attribution', () => {
+  const doc = defaultReplay()
+  const quote = makeItem('quote', { content: '电驰青野' })
+  const [withLabel, withoutLabel] = layoutScene(makeScene([{ ...quote, label: '交流随笔' }, quote]), doc).items
+  expect(withLabel.label?.lines).toEqual(['— 交流随笔'])
+  expect(withLabel.box.h).toBeGreaterThan(withoutLabel.box.h)
+  expect(withoutLabel.label).toBeUndefined()
+})
+
+it('keeps four data cards in two ordered rows even if the final card has no label', () => {
+  const items = [makeItem('stat'), makeItem('stat'), makeItem('stat'), makeItem('stat', { label: '' })]
+  const laid = layoutScene(makeScene(items), defaultReplay()).items
+  expect(laid.map(item => item.index)).toEqual([0, 1, 2, 3])
+  expect(laid.slice(0, 3).map(item => item.box.y)).toEqual(Array(3).fill(laid[0].box.y))
+  expect(laid[3].box).toMatchObject({ x: PAD_X, w: CONTENT_W, y: laid[0].box.y + laid[0].box.h + 20 })
+  expect(laid[3].label).toBeUndefined()
+})
+
+it.each(['center', 'right'] as const)('wraps long %s-aligned buttons without exceeding the article width', align => {
+  const items = [makeItem('button', { content: '长'.repeat(32), style: { align } }), makeItem('button', { content: '接着读' })]
+  const [first, second] = layoutScene(makeScene(items), defaultReplay()).items
+  expect(second.box.y).toBeGreaterThanOrEqual(first.box.y + first.box.h)
+  const remainder = CONTENT_W - second.box.w
+  expect(second.box.x).toBe(PAD_X + (align === 'right' ? remainder : remainder / 2))
+  expect(second.outline).toBe(true)
+})
+
+it.each([undefined, 35])('grows a restored free-layout scene to fit its lower element, padding %s', padding => {
+  const item = makeItem('shape', { frame: { x: 20, y: 1200, w: 120, h: 200 } })
+  const layout = layoutScene({ ...makeScene([item]), layout: 'absolute', padding }, defaultReplay())
+  expect(layout.height).toBe(layout.items[0].box.y + layout.items[0].box.h + (padding ?? PAD_BOTTOM))
+  expect(layout.overflow).toBe(false)
 })
