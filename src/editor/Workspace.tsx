@@ -91,7 +91,9 @@ export function Workspace({ children }: { children: ReactNode }) {
       window.removeEventListener('resize', measure)
     }
   }, [])
-  const shown = effectiveWidths(widths, box)
+  const defaults = defaultWidths()
+  // ARIA follows the next rendered widths, including the CSS defaults restored by Home.
+  const shown = effectiveWidths(widths, box, defaults)
   useEffect(() => {
     document.body.classList.toggle('resizing', dragging !== null)
     return () => document.body.classList.remove('resizing')
@@ -103,9 +105,9 @@ export function Workspace({ children }: { children: ReactNode }) {
       className={`panel-resizer ${side} ${dragging === side ? 'on' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-valuenow={shown[side] ?? current(side)}
+      aria-valuenow={shown[side] ?? defaults[side]}
       aria-valuemin={PANEL_LIMITS[side][0]}
-      aria-valuemax={box > 0 ? clampWidth(side, PANEL_LIMITS[side][1], box, shown[side === 'left' ? 'right' : 'left'] ?? current(side === 'left' ? 'right' : 'left')) : PANEL_LIMITS[side][1]}
+      aria-valuemax={box > 0 ? clampWidth(side, PANEL_LIMITS[side][1], box, shown[side === 'left' ? 'right' : 'left'] ?? defaults[side === 'left' ? 'right' : 'left']) : PANEL_LIMITS[side][1]}
       aria-label={side === 'left' ? '拖动调整左侧栏宽度' : '拖动调整右侧栏宽度'}
       title="拖动或方向键调整宽度，双击或 Home 恢复默认"
       tabIndex={0}
@@ -149,7 +151,7 @@ export function Workspace({ children }: { children: ReactNode }) {
       }}
       style={{ ...(shown.left !== undefined && { ['--left-w' as string]: `${shown.left}px` }), ...(shown.right !== undefined && { ['--right-w' as string]: `${shown.right}px` }) }}
     >
-      <nav className="workspace-switcher" aria-label="编辑工作区">
+      <nav className="workspace-switcher" aria-label="工作区切换">
         {([['left', '资源'], ['canvas', '画布'], ['right', '属性']] as const).map(([value, label]) => (
           <button key={value} type="button" data-testid={`workspace-${value}`} aria-pressed={view === value}
             onClick={() => setView(value)}>{label}</button>

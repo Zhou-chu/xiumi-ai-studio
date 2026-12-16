@@ -226,3 +226,11 @@ describe('editing kit modules', () => {
     expect(md).toContain('![图注2](/media/p2.jpg)')
   })
 })
+
+it('reserves fitted image geometry only on the editing canvas', () => {
+  const b = createBlock('photos', { count: 2, layout: 'feature', pics: pics(1, 2) })
+  const canvas = body(compileBlock(b, theme, { hints: true }))
+  expect([...canvas.querySelectorAll('img')].map(el => [el.getAttribute('width'), el.getAttribute('height'), el.style.height])).toEqual([['3', '4', 'auto'], ['3', '4', 'auto']])
+  const exported = body(compileBlock(b, theme))
+  expect([...exported.querySelectorAll('img')].every(el => !el.hasAttribute('width') && !el.hasAttribute('height') && !el.style.height)).toBe(true)
+})

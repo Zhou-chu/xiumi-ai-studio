@@ -4,10 +4,15 @@ import { readFile } from 'node:fs/promises'
 test('adds an editorial replay, scrubs it, and recovers it after reload', async ({ page }) => {
   await page.goto('/')
   await page.getByTestId('tab-projects').click()
+  const savedBlank = page.waitForResponse(response => response.request().method() === 'PUT'
+    && /\/api\/projects\/[^/]+$/.test(response.url()) && response.ok())
   await page.getByRole('button', { name: '新建空白项目' }).click()
+  await savedBlank
+  await expect(page.getByTestId('save-status')).toHaveText('已保存')
+  const open = page.getByTestId('replay-open')
+  await expect(open).toHaveCount(0)
   await page.getByTestId('tab-blocks').click()
   await page.getByTestId('lib-replay').click()
-  const open = page.getByTestId('replay-open')
   await expect(open).toHaveCount(1)
   await open.click()
   const dialog = page.getByRole('dialog', { name: '预览编辑回放' })
@@ -33,7 +38,7 @@ test('adds an editorial replay, scrubs it, and recovers it after reload', async 
   await expect(open).toHaveCount(1)
 })
 
-test('offers a local animated HTML download without unverified platform actions', async ({ page }) => {
+test('exports local animated HTML and an offline Xiumi package without platform actions', async ({ page }) => {
   let publicationRequests = 0
   await page.route('**/api/wechat/status', route => route.fulfill({ json: { configured: true, appid: 'fixture' } }))
   await page.route(/\/api\/wechat\/(?:upload-images|draft)$/, route => {
@@ -54,10 +59,18 @@ test('offers a local animated HTML download without unverified platform actions'
   await page.getByTestId('tab-blocks').click()
   await page.getByTestId('lib-replay').click()
   await openExport.click()
-  await expect(dialog.getByRole('status')).toContainText('公众号与秀米导出尚未验证')
+  await expect(dialog.getByRole('status')).toContainText('实际导入效果仍须在秀米核对')
   await expect(draft).toBeDisabled()
   await expect(dialog.getByTestId('copy-wechat')).toBeDisabled()
-  await expect(dialog.getByTestId('xiumi-package')).toBeDisabled()
+  await expect(dialog.getByTestId('xiumi-upload')).toHaveCount(0)
+  const offline = dialog.getByTestId('xiumi-package')
+  await expect(offline).toBeEnabled()
+  const [xiumi] = await Promise.all([page.waitForEvent('download'), offline.click()])
+  expect(xiumi.suggestedFilename()).toMatch(/导入秀米\.txt$/)
+  const xiumiHtml = await readFile((await xiumi.path())!, 'utf8')
+  expect(xiumiHtml).toContain('<animate')
+  expect(xiumiHtml).toContain('<text')
+  expect(xiumiHtml).not.toMatch(/[\u0080-\uFFFF]/)
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: '本地 HTML（保留回放）' }).click(),

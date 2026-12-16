@@ -44,3 +44,23 @@ it('rejects cross-cell ranges and native formatting over SVG without damaging st
  editor.innerHTML='<p>Before<svg><text>Art</text></svg>After</p>';const p=editor.querySelector('p')!;capture(p.firstChild!,p.lastChild!);click('原文加粗');expect(exec).not.toHaveBeenCalled();expect(editor.querySelector('svg')).toBeTruthy()
 })
 it('does not apply empty or unsupported font selection',()=>{capture(editor.querySelector('p')!.firstChild!);change('select[aria-label="原文字体"]','');expect(exec).not.toHaveBeenCalled();expect(commit).not.toHaveBeenCalled()})
+it('scopes native undo and redo to the interactive typography controls', () => {
+ const sendKey = (element: Element, key: string, meta = false, shiftKey = false) => {
+  const event = new KeyboardEvent('keydown', { key, ctrlKey: !meta, metaKey: meta, shiftKey, bubbles: true, cancelable: true })
+  act(() => element.dispatchEvent(event))
+  return event.defaultPrevented
+ }
+ capture(editor.querySelector('p')!.firstChild!)
+ const status = host.querySelector('[role="status"]')!
+ expect(sendKey(status, 'z')).toBe(false)
+ expect(exec).not.toHaveBeenCalled()
+ const button = host.querySelector('button')!
+ const select = host.querySelector('select')!
+ const color = host.querySelector('input')!
+ expect(sendKey(button, 'z')).toBe(true)
+ expect(sendKey(select, 'z', true, true)).toBe(true)
+ expect(sendKey(color, 'y')).toBe(true)
+ expect(exec.mock.calls).toEqual([['undo'], ['redo'], ['redo']])
+ expect(commit).toHaveBeenCalledTimes(3)
+ expect(document.activeElement).toBe(editor)
+})

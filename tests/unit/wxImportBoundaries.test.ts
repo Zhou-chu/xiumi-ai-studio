@@ -82,3 +82,122 @@ it('keeps safe ordered starts including zero but strips invalid and unrelated st
   a.root.querySelector('ol')!.setAttribute('start','bad')
   expect(articleToMarkdown(a).markdown).toContain('1. Zero')
 })
+
+it('drops only the repeated article title and preserves shorter section headings', () => {
+  const article = extractArticle(parse('<meta property="og:title" content="校园活动回顾"><div id="js_content"><h2>校园活动回顾</h2><h2>校园活动</h2><p>这一节记录校园里的活动。</p><h2>志愿服务</h2><p>另一节保留服务记录。</p></div>'))
+  expect(articleToMarkdown(article).markdown.split('\n').filter(line => line.startsWith('#'))).toEqual([
+    '# 校园活动回顾',
+    '## 校园活动',
+    '## 志愿服务',
+  ])
+})
+
+it.each([
+  ['只粘贴了一段普通文字', ['只粘贴了一段普通文字']],
+  ['开场说明<h2>活动现场</h2>结束语', ['开场说明', '## 活动现场', '结束语']],
+  ['<section>先记录<strong>签到</strong>过程<img src="https://example.com/activity.jpg">再附上照片说明。</section>', ['先记录签到过程', '![](https://example.com/activity.jpg)', '再附上照片说明。']],
+  ['引言<!-- no output -->\n\n<p>活动正式开始。</p>尾声', ['引言', '活动正式开始。', '尾声']],
+])('does not lose unwrapped article text when converting %s to Markdown', (body, expected) => {
+  const article = extractArticle(parse('<meta property="og:title" content="活动回顾"><main id="js_content">' + body + '</main>'))
+  expect(articleToMarkdown(article).markdown.split('\n\n')).toEqual(['# 活动回顾', ...expected])
+})
+
+describe('copied reader article layouts', () => {
+  it('removes reader framing without changing source HTML or article decoration', () => {
+    const doc = parse('<section class="tn-board-head"><h2>行前准备</h2></section><main class="tn-article-body"><div style="margin-left:-12.5px;padding-right:12.5px;background:#eee"><section style="margin-right:-9px"><p>出发前清单</p></section></div></main><footer>读者评论</footer>')
+    const article = extractArticle(doc)
+    expect(article.title).toBe('行前准备')
+    expect(article.root.textContent).toBe('出发前清单')
+    expect(article.root.querySelector('section')?.getAttribute('style')).toBe('background: #eee')
+    expect(article.root.querySelector('section > section')?.hasAttribute('style')).toBe(false)
+    expect(doc.querySelector('.tn-article-body div')?.getAttribute('style')).toContain('margin-left:-12.5px')
+    expect(articleToMarkdown(article).markdown).toBe('# 行前准备\n\n出发前清单')
+  })
+
+  it.each([
+    ['<p style="margin-left:-9px">正文</p>', '-9px'],
+    ['引言<div style="margin-left:-9px"><p>正文</p></div>', '-9px'],
+    ['<div style="margin-left:9px"><p>正文</p></div>', '9px'],
+    ['<div style="margin-left:-2em"><p>正文</p></div>', '-2em'],
+  ])('keeps intentional margins in %s', (body, margin) => {
+    const article = extractArticle(parse('<main class="tn-article-body">' + body + '</main>'))
+    expect(article.root.querySelector('[style]')?.getAttribute('style')).toContain(margin)
+  })
+
+  it('prefers the WeChat body when both body markers exist and keeps its author metadata', () => {
+    const article = extractArticle(parse('<meta property="og:title" content="校园纪实"><meta property="og:description" content="演出记录"><meta property="og:image" content="https://example.com/cover.jpg"><div id="js_name">校园编辑部</div><main class="tn-article-body"><p>错误正文</p></main><div id="js_content"><div style="margin-left:-8px"><p>微信正文</p></div></div>'))
+    expect(article).toMatchObject({ source: { kind: 'wechat', account: '校园编辑部' }, title: '校园纪实', digest: '演出记录', cover: 'https://example.com/cover.jpg' })
+    expect(article.root.textContent).toBe('微信正文')
+    expect(article.root.querySelector('[style]')?.getAttribute('style')).toContain('-8px')
+  })
+
+  it('preserves picture order and adjacent text when reflowing list items and figures', () => {
+    const article = extractArticle(parse('<main id="js_content"><ul><li>照片清单<img src="https://example.com/checkin.jpg"></li></ul><figure>前言<br><strong>活动照</strong><img src="https://example.com/meeting.jpg">后记</figure><h5 style="font-size:12px">普通小标题</h5></main>'))
+    const { markdown, images } = articleToMarkdown(article)
+    expect(images).toEqual(['https://example.com/checkin.jpg', 'https://example.com/meeting.jpg'])
+    expect(markdown.split('\n\n')).toEqual(['# 未命名推文', '- 照片清单', '![](https://example.com/checkin.jpg)', '前言 活动照', '![](https://example.com/meeting.jpg)', '后记', '普通小标题'])
+  })
+})
+
+describe('rounded imported card edges', () => {
+  it.each([
+    ['8px', '8px 8px 0 0', '0 0 8px 8px'],
+    ['8px 12%', '8px 12% 0 0', '0 0 8px 12%'],
+    ['8px 12px 16px', '8px 12px 0 0', '0 0 16px 12px'],
+    ['8px 12px 16px 20px', '8px 12px 0 0', '0 0 16px 20px'],
+    ['8px/12%', '8px 8px 0 0 / 12% 12% 0 0', '0 0 8px 8px / 0 0 12% 12%'],
+    ['8px 10px / 12px 14px 16px', '8px 10px 0 0 / 12px 14px 0 0', '0 0 8px 10px / 0 0 16px 14px'],
+  ])('preserves the physical outer corners for %s', (radius, first, last) => {
+    const html = `<section style="background:#eee;border-radius:${radius}"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p><p style="background:#ccc">返程</p></section>`
+    const parts = splitHtmlBlock(createBlock('html', { html }), parse)!
+    expect(parts).toHaveLength(3)
+    const styles = parts.map(part => part.props.html.match(/border-radius:\s*([^;"]+)/)?.[1])
+    expect(styles[0]).toBe(first)
+    expect(styles[1]).toMatch(/^0 0 0 0(?: \/ 0 0 0 0)?$/)
+    expect(styles[2]).toBe(last)
+    expect(parts.map(part => root(part.props.html).textContent)).toEqual(['行前', '途中', '返程'])
+  })
+
+  it.each(['var(--card-radius)', 'calc(1em + 2px)', 'inherit', '8px / 12px / 16px', '1px 2px 3px 4px 5px'])('keeps a card intact when %s cannot be resolved locally', radius => {
+    const html = `<section style="background:#eee;border-radius:${radius}"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p></section>`
+    expect(splitHtmlBlock(createBlock('html', { html }), parse)).toBeNull()
+    expect(serialized(articleToHtmlBlocks(root(html)))).toContain(radius)
+  })
+})
+
+it('keeps a card intact when individual corners have cascade overrides', () => {
+  const html = '<section style="background:#eee;border-radius:8px;border-bottom-left-radius:20px"><p style="background:#fff">行前</p><p style="background:#ddd">途中</p></section>'
+  expect(splitHtmlBlock(createBlock('html', { html }), parse)).toBeNull()
+  expect(serialized(articleToHtmlBlocks(root(html)))).toContain('border-bottom-left-radius:20px')
+})
+
+describe('table content in Markdown reflow', () => {
+  it('keeps a caption, ordered photos, and surrounding prose', () => {
+    const article = extractArticle(parse('<main id="js_content"><p>出发前</p><table><caption>走访记录<img src="https://example.com/caption.png"></caption><thead><tr><th>站点</th><th>记录</th></tr></thead><tbody><tr><td>校园<img src="https://example.com/campus.png"></td><td>签到</td></tr><tr><td>图书馆</td><td><img src="https://example.com/library.png"></td></tr></tbody></table><p>活动结束</p></main>'))
+    const reflow = articleToMarkdown(article)
+    expect(reflow.markdown.split('\n\n')).toEqual([
+      '# 未命名推文',
+      '出发前',
+      '走访记录',
+      '| 站点 | 记录 |\n| --- | --- |\n| 校园 | 签到 |\n| 图书馆 |  |',
+      '![](https://example.com/caption.png)',
+      '![](https://example.com/campus.png)',
+      '![](https://example.com/library.png)',
+      '活动结束',
+    ])
+    expect(reflow.images).toEqual(['https://example.com/caption.png', 'https://example.com/campus.png', 'https://example.com/library.png'])
+  })
+
+  it('keeps caption-only and empty tables distinct', () => {
+    const article = extractArticle(parse('<main id="js_content"><table></table><table><caption>无数据表的说明</caption></table><p>后续内容</p></main>'))
+    expect(articleToMarkdown(article)).toEqual({ markdown: '# 未命名推文\n\n无数据表的说明\n\n后续内容', images: [] })
+  })
+
+  it('does not flatten nested table rows into a parent table or duplicate pictures', () => {
+    const article = extractArticle(parse('<main id="js_content"><table><tr><th>外表</th></tr><tr><td>说明<table><caption>明细</caption><tr><th>内表</th></tr><tr><td>记录<img src="https://example.com/one.png"></td></tr></table></td></tr></table></main>'))
+    expect(articleToMarkdown(article)).toEqual({
+      markdown: '# 未命名推文\n\n| 外表 |\n| --- |\n| 说明 |\n\n明细\n\n| 内表 |\n| --- |\n| 记录 |\n\n![](https://example.com/one.png)',
+      images: ['https://example.com/one.png'],
+    })
+  })
+})

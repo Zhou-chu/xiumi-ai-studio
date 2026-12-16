@@ -115,8 +115,26 @@ test('三种排版结构不同，且都使用了全部 10 张图', async ({ page
       await expect(page.locator('.import-step .hint')).toContainText('图片 10 张')
       await page.getByTestId('generate').click()
     }
-    await page.getByTestId(`choose-${id}`).click()
-    await waitSaved(page)
+    const existing = await page.request.get('/api/projects')
+    expect(existing.ok()).toBe(true)
+    const existingIds = new Set((await existing.json() as { id: string }[]).map(project => project.id))
+    const origin = new URL(page.url()).origin
+    const [receipt] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url())
+        const match = /^\/api\/projects\/([\w-]+)$/.exec(url.pathname)
+        return url.origin === origin && response.request().method() === 'PUT' &&
+          !!match && !existingIds.has(match[1])
+      }, { timeout: 10_000 }),
+      page.getByTestId(`choose-${id}`).click(),
+    ])
+    expect(receipt.ok(), `保存版式 ${id}`).toBe(true)
+    const selected = receipt.request().postDataJSON() as { blocks: { type: string }[] }
+    // Wait for the chosen document to render, not just for the previous draft's
+    // green save badge. The runner can be busy decoding the ten local photos.
+    await expect.poll(() => blockTypes(page), { timeout: 10_000 }).toEqual(selected.blocks.map(block => block.type))
+    await expect(page.getByRole('dialog', { name: 'AI 一键排版' })).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByTestId('save-status')).toHaveText('已保存')
     signatures.push((await blockTypes(page)).join(','))
     // 视觉回归：展开滚动容器、隐藏面板与提示，画布完整渲染后与基线比较（首次运行生成基线）
     const printCss = await page.addStyleTag({ content: '.app{height:auto}.workspace{display:block}.panel,.toast,.toolbar{display:none!important}.canvas-scroll{overflow:visible}' })
@@ -157,14 +175,28 @@ test('拖拽添加与排序、撤销重做、保存后刷新仍在', async ({ pa
   await second.click()
   const handle = second.locator('.block-toolbar .drag')
   const cover = page.locator('[data-testid=canvas] [data-block-type]').first()
+  // Recreate a scroll position with the cover above the visible canvas.
+  await cover.evaluate(el => {
+    const canvas = el.closest('.canvas-scroll')!
+    const box = el.getBoundingClientRect()
+    canvas.scrollTop += box.top - canvas.getBoundingClientRect().top + box.height * 0.7
+  })
+  // Scroll as a user would before dragging, then measure both endpoints.
+  await cover.scrollIntoViewIfNeeded()
   const hb = (await handle.boundingBox())!
   const cb = (await cover.boundingBox())!
+  const inCanvas = (y: number) => cover.evaluate((el, y0) => {
+    const canvas = el.closest('.canvas-scroll')!.getBoundingClientRect()
+    return y0 >= canvas.top && y0 < canvas.bottom && y0 >= 0 && y0 < window.innerHeight
+  }, y)
+  expect(await inCanvas(hb.y + hb.height / 2), '可见的拖拽手柄').toBe(true)
+  expect(await inCanvas(cb.y + 10), '可见的封面投放点').toBe(true)
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
   await page.mouse.down()
   await page.mouse.move(hb.x + hb.width / 2, hb.y - 20, { steps: 5 })
   await page.mouse.move(cb.x + cb.width / 2, cb.y + 10, { steps: 15 })
   await page.mouse.up()
-  await expect.poll(async () => (await blockTypes(page))[0]).toBe(before[1])
+  await expect.poll(() => blockTypes(page)).toEqual([before[1], before[0], ...before.slice(2), 'timeline'])
 
   await waitSaved(page)
   const after = await blockTypes(page)

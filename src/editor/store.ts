@@ -18,6 +18,8 @@ export interface Proposal {
   summary: string
   items: ProposalItem[]
   errors: string[]
+  selectionPolicy?: 'strict' | 'filter'
+  ignoredOps?: number
   /** 生成提案时的文档，用于显示差异 */
   base: Doc
 }
@@ -68,7 +70,7 @@ interface State {
   undo: () => void
   redo: () => void
   /** selectedId：用户选中了模块时，只接受落在这个模块上的操作 */
-  propose: (summary: string, rawOps: any[], selectedId?: string | string[] | null) => void
+  propose: (summary: string, rawOps: any[], selectedId?: string | string[] | null, meta?: { selectionPolicy?: 'strict' | 'filter'; ignoredOps?: number }) => void
   resolveProposal: (index: number | 'all', status: 'accepted' | 'rejected', expectedProposal?: Proposal) => void
   clearProposal: () => void
   refreshThemes: () => void
@@ -253,7 +255,7 @@ export const useStore = create<State>((set, get) => ({
     set({ ...selectionFor(future[0],get()), pickingId:null, doc: future[0], future: future.slice(1), past: [...past, doc], lastCoalesce: null, saveStatus: 'dirty', editingId: null })
   },
 
-  propose(summary, rawOps, selectedId) {
+  propose(summary, rawOps, selectedId, meta) {
     const base = get().doc
     const items: ProposalItem[] = []
     const errors: string[] = []
@@ -264,7 +266,9 @@ export const useStore = create<State>((set, get) => ({
       if (op) items.push({ op, status: 'pending' })
       else errors.push(error!)
     }
-    set({ proposal: { summary, items, errors, base } })
+    const selectionPolicy = meta?.selectionPolicy === 'strict' || meta?.selectionPolicy === 'filter' ? meta.selectionPolicy : undefined
+    const ignoredOps = typeof meta?.ignoredOps === 'number' && Number.isSafeInteger(meta.ignoredOps) && meta.ignoredOps >= 0 ? meta.ignoredOps : undefined
+    set({ proposal: { summary, items, errors, base, ...(selectionPolicy && { selectionPolicy }), ...(ignoredOps !== undefined && { ignoredOps }) } })
   },
   resolveProposal(index, status, expectedProposal) {
     const { proposal, doc, commit } = get()
@@ -329,6 +333,19 @@ export function saveNow(): Promise<boolean> {
   activeSave = { generation, promise }
   void promise.finally(() => { if (activeSave?.promise === promise) activeSave = undefined })
   return promise
+}
+
+/** Save the latest edit for this draft before starting backup, reload or desktop quit. */
+export async function flushSave(): Promise<void> {
+  const generation = loadGeneration
+  for (let i = 0; i < 5; i++) {
+    const saved = await saveNow()
+    if (generation !== loadGeneration) throw new Error('当前稿件已切换，请重新操作')
+    if (saved) return
+    const { saveStatus, saveError, saveConflict } = useStore.getState()
+    if (saveStatus === 'error' || saveConflict) throw new Error(saveError || '保存失败')
+  }
+  throw new Error('内容仍在变化，请停止编辑后再试')
 }
 
 async function persistCurrent(generation: number): Promise<boolean> {

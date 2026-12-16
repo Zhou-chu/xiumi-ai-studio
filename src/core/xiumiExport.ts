@@ -99,7 +99,8 @@ function element(html: string): { open: string; kids: string[]; close: string } 
  * 每段都带上外层容器的开始和结束标签，样式不丢。实在切不开的（一张很长的 SVG）单独成段，超出上限。
  */
 export function splitForXiumi(html: string, limit = XIUMI_LIMIT): string[] {
-  if (xiumiLength(html) <= limit) return [html]
+  // Animated SVGs share timing, coordinates and references across their children.
+  if (xiumiLength(html) <= limit || /^<svg\b/i.test(html)) return [html]
   const el = element(html)
   if (!el || el.kids.length < 2 && !el.kids.some((k) => element(k))) return [html]
   const shell = xiumiLength(el.open + el.close)

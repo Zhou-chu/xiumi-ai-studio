@@ -7,7 +7,7 @@ import { boxParts, boxTheme, KIT_RENDERERS, KIT_TYPES, kitEmptySlots, type KitCt
 import { guardHtml } from './sanitize'
 import { safeTextFont, safeTextSize } from './textTypography'
 import { css, esc, safeColor } from './style'
-import { resolveTheme } from './themes'
+import { hasPageBackground, resolveTheme } from './themes'
 import { flatBlocks } from './tree'
 import type { Block, Doc, ImageRef, RichNode, RichText, Theme } from './types'
 
@@ -533,7 +533,7 @@ export interface CompileResult {
 
 /** 根节点样式：正文字体、字号、行距、颜色等由此继承（画布中的每个模块也包在同样的根样式里） */
 export function rootStyle(theme: Theme): string {
-  return css({ 'font-family': theme.fontBody, 'font-size': theme.fontSize, color: theme.colors.text, 'line-height': theme.lineHeight, 'letter-spacing': theme.letterSpacing, 'text-align': 'justify', 'background-color': theme.colors.bg, 'word-break': 'break-word' })
+  return css({ 'font-family': theme.fontBody, 'font-size': theme.fontSize, color: theme.colors.text, 'line-height': theme.lineHeight, 'letter-spacing': theme.letterSpacing, 'text-align': 'justify', 'background-color': theme.colors.bg, 'word-break': 'break-word', ...(hasPageBackground(theme.colors.bg) && { padding: '20px 14px' }) })
 }
 
 /** 编译整篇文章为微信 HTML */

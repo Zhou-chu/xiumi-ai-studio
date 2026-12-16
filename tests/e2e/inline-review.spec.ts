@@ -151,3 +151,51 @@ test('imported HTML theme proposal previews real purple styling and preserves co
  await expect.poll(async()=>JSON.stringify((await(await page.request.get('/api/projects/'+id)).json()).blocks[0].props.html)).toContain('102, 8, 116')
  await page.keyboard.press('Control+z');expect(await originalBlock(page).innerHTML()).toBe(original)
 })
+
+test('dark review adapts without changing the article or framed suggestion', async ({ page }) => {
+  const { id, original } = await setup(page,1440,900,'light',{operations:[ops[0]]})
+  const card = item(page,0)
+  const frame = page.getByTestId('review-suggestion-0')
+  const preview = await frame.getAttribute('srcdoc')
+  const more = page.getByTestId('toolbar-more')
+  if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'false') await more.click()
+  await page.getByTestId('open-data').click()
+  await page.getByRole('dialog').getByTestId('color-mode-select').selectOption('dark')
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click()
+  await expect(page.locator('html')).toHaveAttribute('data-ui-theme','mono-dark')
+  await expect(card).toHaveCSS('background-color','rgba(26, 52, 36, 0.96)')
+  await expect(page.locator('.review-original-label')).toHaveCSS('background-color','rgb(61, 32, 32)')
+  const bubble=card.getByTestId('review-bubble')
+  await expect(bubble).toHaveCSS('border-top-style','solid')
+  expect(await bubble.evaluate(el=>getComputedStyle(el,'::after').content)).not.toBe('none')
+  expect(await originalBlock(page).innerHTML()).toBe(original)
+  expect(await frame.getAttribute('srcdoc')).toBe(preview)
+  await page.emulateMedia({forcedColors:'active'})
+  await expect(card).toHaveCSS('backdrop-filter','none')
+  await bubble.getByTestId('reject-review').focus()
+  await page.keyboard.press('Enter')
+  await expect(card).toHaveCount(0)
+  expect((await(await page.request.get('/api/projects/'+id)).json()).blocks[0].props.html).toBe(source)
+})
+
+test.describe('phone review action targets',()=>{
+  test.use({hasTouch:true})
+  test('review actions stay in their card and remain reachable',async({page})=>{
+    await setup(page,390,844,'light',{operations:[ops[0]]})
+    const card=item(page,0),bubble=card.getByTestId('review-bubble')
+    await expect(card).toBeVisible()
+    const cb=(await card.boundingBox())!, bb=(await bubble.boundingBox())!
+    expect(bb.x).toBeGreaterThanOrEqual(cb.x)
+    expect(bb.x+bb.width).toBeLessThanOrEqual(cb.x+cb.width)
+    for (const button of await bubble.getByRole('button').all()) {
+      const bounds=(await button.boundingBox())!
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.x).toBeGreaterThanOrEqual(bb.x)
+      expect(bounds.x+bounds.width).toBeLessThanOrEqual(bb.x+bb.width)
+    }
+    const frame=(await page.getByTestId('review-suggestion-0').boundingBox())!
+    expect(frame.y).toBeGreaterThanOrEqual(bb.y+bb.height)
+    await bubble.getByTestId('reject-review').tap()
+    await expect(card).toHaveCount(0)
+  })
+})

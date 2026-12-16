@@ -7,7 +7,7 @@ import { Help } from './Help'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { blockTextFields } from '../core/blockTextEditing'
 import { BlockTextEditor } from './BlockTextEditor'
 import { blockLabel, blockMeta } from '../core/blocks'
@@ -180,23 +180,26 @@ function FragmentPicker({ block, theme, onDone }: { block: Block<'html'>; theme:
     const el = inner.current.pop()
     if (el) mark(el)
   }
-  const candidates = () => {
+  const navigate = (direction: -1 | 1 | 'first' | 'last') => {
     const root = ref.current
-    if (!root) return []
+    if (!root) return
     const all = [...new Set([...root.querySelectorAll('*')].map(el => pickElement(el, root)).filter((el): el is Element => !!el))]
-    return all.filter(el => !all.some(other => other !== el && el.contains(other)))
-  }
-  const navigate = (direction: number | 'first' | 'last') => {
-    const all = candidates()
-    if (!all.length) return
-    const index = all.indexOf(picked!)
-    const next = direction === 'first' ? 0 : direction === 'last' ? all.length - 1 : index < 0 ? (direction > 0 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, index + direction))
+    const parents = new Set<Element>()
+    for (const el of all) {
+      for (let parent = el.parentElement; parent && parent !== root; parent = parent.parentElement) parents.add(parent)
+    }
+    const candidates = all.filter(el => !parents.has(el))
+    if (!candidates.length) return
+    const index = picked ? candidates.indexOf(picked) : -1
+    const last = candidates.length - 1
+    const next = direction === 'first' ? 0 : direction === 'last' ? last
+      : index < 0 ? (direction > 0 ? 0 : last) : Math.max(0, Math.min(last, index + direction))
     inner.current = []
-    mark(all[next])
-    all[next].scrollIntoView({ block: 'nearest' })
+    mark(candidates[next])
+    candidates[next].scrollIntoView({ block: 'nearest' })
   }
   const collect = () => {
-    if (!picked || !ref.current) return
+    if (!picked || !ref.current || !picked.isConnected || !ref.current.contains(picked)) return
     picked.classList.remove('fragment-picked', 'fragment-hover')
     const fragment = sanitizeHtml(storedHtml(fragmentHtml(picked, ref.current)), parseDoc)
     onDone()
@@ -205,8 +208,10 @@ function FragmentPicker({ block, theme, onDone }: { block: Block<'html'>; theme:
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <div className="rich-toolbar pick-toolbar" role="group" aria-label="原文片段选择" onKeyDown={e => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
-        e.preventDefault(); e.stopPropagation()
+        e.preventDefault()
+        e.stopPropagation()
         navigate(e.key === 'Home' ? 'first' : e.key === 'End' ? 'last' : e.key === 'ArrowDown' ? 1 : -1)
       }}>
         <button type="button" data-testid="pick-prev" onClick={() => navigate(-1)}>上一片段</button>
@@ -316,10 +321,13 @@ function BoxBody({ block, theme }: { block: Block<'box'>; theme: Theme }) {
   )
 }
 
+const MultiSelectMode = createContext(false)
+
 const interactiveSelectionTarget = (target: EventTarget) => target instanceof Element && !!target.closest('button,input,textarea,select,a,[contenteditable]:not([contenteditable="false"]),[data-image-handle],[role="button"],[role="slider"]')
 
 function BlockView({ block, theme, gap, parentId }: { block: Block; theme: Theme; gap: number; parentId?: string }) {
   const blockNode = useRef<HTMLDivElement | null>(null)
+  const selectionMode = useContext(MultiSelectMode)
   const selected = useStore((s) => s.selectedIds.includes(block.id))
   const primary = useStore(s => s.selectedId === block.id)
   const multiple = useStore(s => s.selectedIds.length > 1)
@@ -400,11 +408,11 @@ function BlockView({ block, theme, gap, parentId }: { block: Block; theme: Theme
       onClick={(e) => {
         e.stopPropagation()
         if (editing || interactiveSelectionTarget(e.target)) return
-        select(block.id, { toggle: e.ctrlKey || e.metaKey })
+        select(block.id, { toggle: selectionMode || e.ctrlKey || e.metaKey })
       }}
       onDoubleClick={(e) => {
         e.stopPropagation()
-        if (!e.ctrlKey && !e.metaKey && !interactiveSelectionTarget(e.target)) startEdit()
+        if (!selectionMode && !e.ctrlKey && !e.metaKey && !interactiveSelectionTarget(e.target)) startEdit()
       }}
       {...attributes}
       role="group"
@@ -415,10 +423,12 @@ function BlockView({ block, theme, gap, parentId }: { block: Block; theme: Theme
         if (e.target !== e.currentTarget || e.altKey || (e.key !== 'Enter' && e.key !== ' ')) return
         e.preventDefault()
         e.stopPropagation()
-        if (!e.repeat) select(block.id, { toggle: e.ctrlKey || e.metaKey })
+        if (!e.repeat) select(block.id, { toggle: selectionMode || e.ctrlKey || e.metaKey })
       }}
     >
-      {primary && !multiple && !editing && !picking && (
+      {selectionMode && <button type="button" className="block-select-toggle" data-testid="toggle-block-selection"
+        aria-label={`选择模块：${blockLabel(block)} ${block.id}`} aria-pressed={selected} onClick={e => { e.stopPropagation(); select(block.id, { toggle: true }) }}>{selected ? '已选择' : '选择'}</button>}
+      {primary && !multiple && !selectionMode && !editing && !picking && (
         <div className="block-toolbar" onClick={(e) => e.stopPropagation()}>
           <span className="block-label">{blockLabel(block)}</span>
           <button ref={setActivatorNodeRef} {...listeners} className="drag" title="拖动排序" aria-label="拖动排序">⠿</button>
@@ -570,12 +580,20 @@ export function Canvas() {
   const doc = useStore((s) => s.doc)
   const theme = useMemo(() => resolveTheme(doc), [doc.themeId, doc.themeOverrides]) // eslint-disable-line react-hooks/exhaustive-deps
   const select = useStore((s) => s.select)
+  const docSelection = useStore(s => s.selectedIds.length)
+  const [selectDoc, setSelectDoc] = useState('')
+  const selectionMode = selectDoc === doc.id
   const { setNodeRef, isOver } = useDroppable({ id: 'canvas-end' })
   const scroller = useRef<HTMLDivElement>(null)
   const photoDrag = usePhotoDrag(scroller)
   const [zoom, setZoom] = useCanvasZoom()
   return (
-    <div className="canvas-wrap">
+    <MultiSelectMode.Provider value={selectionMode}><div className="canvas-wrap">
+      <div className="selection-bar" role="group" aria-label="模块选择">
+        <button type="button" data-testid="multi-select-mode" aria-pressed={selectionMode} onClick={() => setSelectDoc(selectionMode ? '' : doc.id)}>{selectionMode ? '完成多选' : '多选模块'}</button>
+        <span role="status">{docSelection ? `已选 ${docSelection} 个模块` : '未选择模块'}</span>
+        {docSelection > 0 && <button type="button" onClick={() => select(null)}>取消选择</button>}
+      </div>
       <div className="canvas-scroll" ref={scroller} onClick={() => select(null)} {...photoDrag}>
         <div className="phone" style={zoom === 1 ? undefined : { zoom }} data-zoom={zoom}>
           <ReviewHeading><div className="phone-head">
@@ -603,6 +621,6 @@ export function Canvas() {
         <button className="zoom-val" title="恢复 100%（Ctrl + 0）" onClick={() => setZoom(1)} data-testid="zoom-reset">{Math.round(zoom * 100)}%</button>
         <button title="放大（Ctrl + 滚轮向上 / Ctrl + +）" onClick={() => setZoom((z) => z + 0.1)} disabled={zoom >= ZOOM_MAX} data-testid="zoom-in">＋</button>
       </div>
-    </div>
+    </div></MultiSelectMode.Provider>
   )
 }

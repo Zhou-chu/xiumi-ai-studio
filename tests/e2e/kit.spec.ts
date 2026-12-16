@@ -8,7 +8,6 @@ const upload = (page: Page, n: number) =>
 /** 用鼠标拖动（dnd-kit 需要先移动几像素才开始拖） */
 async function drag(page: Page, from: Locator, to: Locator, yRatio = 0.8) {
   // 共享的测试文档可能很长：目标滚到画布中间（贴着边缘会触发拖动时的自动滚动）
-  await expect.poll(() => to.evaluate((el) => [...el.querySelectorAll('img')].every(img => img.complete && img.naturalWidth > 0))).toBe(true)
   await to.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const a = (await from.boundingBox())!
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
@@ -59,9 +58,24 @@ test('kit modules: text box adapts to inserted modules, photos fill slots, layou
   await expect(grid).toHaveCount(1)
   await expect(grid.locator('img[data-slot]')).toHaveCount(2)
 
+  // Hold only the canvas variants while interacting with the two-photo block;
+  // thumbnails and the rest of the app still use the real server.
+  let releaseImages!: () => void
+  const imageGate = new Promise<void>(resolve => { releaseImages = resolve })
+  await page.route(url => files.some(file => url.pathname === '/media/' + file) && url.searchParams.get('w') === '720', async route => {
+    await imageGate
+    await route.continue()
+  })
+
   // 选中双图后点击素材，依次填入空位
   await page.getByTestId('tab-assets').click()
-  for (const f of files) await page.locator(`.asset img[src*="${f}"]`).click()
+  for (const f of files) {
+    const thumbnail = page.locator(`.asset img[src*="${f}"]`)
+    // Do not queue every library thumbnail ahead of the editor's full-size images.
+    await expect(thumbnail).toHaveAttribute('loading', 'lazy')
+    await expect(thumbnail).toHaveAttribute('fetchpriority', 'low')
+    await thumbnail.click()
+  }
   await expect(grid.locator('img[data-slot]')).toHaveCount(0)
   await expect(grid.locator('img')).toHaveCount(2)
 
@@ -72,9 +86,24 @@ test('kit modules: text box adapts to inserted modules, photos fill slots, layou
 
   // 把轮播拖进文本框（放在双图下面）
   await page.getByTestId('tab-blocks').click()
-  await drag(page, page.getByTestId('kit-carousel'), grid)
-  await expect(box.locator('[data-block-type="carousel"]')).toHaveCount(1)
-  expect(await box.locator('[data-block-id]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.blockType))).toEqual(['paragraph', 'photos', 'carousel'])
+  try {
+    const pendingPhotos = await grid.locator('img').evaluateAll(imgs => imgs.map(img => ({
+      complete: (img as HTMLImageElement).complete,
+      height: img.getBoundingClientRect().height,
+    })))
+    expect(pendingPhotos).toHaveLength(2)
+    for (const photo of pendingPhotos) {
+      expect(photo.complete).toBe(false)
+      expect(photo.height).toBeGreaterThan(100)
+    }
+    await drag(page, page.getByTestId('kit-carousel'), grid)
+    await expect(box.locator('[data-block-type="carousel"]')).toHaveCount(1)
+    expect(await box.locator('[data-block-id]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.blockType))).toEqual(['paragraph', 'photos', 'carousel'])
+  } finally { releaseImages() }
+  await grid.locator('img').evaluateAll(async nodes => {
+    await Promise.all(nodes.map(img => (img as HTMLImageElement).decode()))
+  })
+  expect(await grid.locator('img').evaluateAll(nodes => nodes.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true)
 
   // 文本框里不能再放文本框：选中框内模块时点击“大型文本框”，放到框外
   await page.getByTestId('kit-box').click()

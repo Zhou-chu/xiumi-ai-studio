@@ -84,3 +84,59 @@ describe('ai settings', () => {
   })
 
 })
+
+describe('portable settings lifecycle', () => {
+  it('uses the read-only environment profile as a safe fallback without persisting its secret', async () => {
+    const keys = ['AI_API_KEY', 'AI_PROVIDER', 'AI_BASE_URL', 'AI_MODEL'] as const
+    const previous = keys.map(key => process.env[key])
+    try {
+      process.env.AI_API_KEY = 'sk-fixture-do-not-store'
+      process.env.AI_PROVIDER = 'anthropic'
+      delete process.env.AI_BASE_URL
+      delete process.env.AI_MODEL
+      const table = await settings.saveAiSettings({ activeId: 'removed', profiles: [{ id: 'env', apiKey: 'untrusted-override' }] })
+      expect(table).toEqual({
+        activeId: 'env',
+        profiles: [{
+          id: 'env', name: '.env 配置', provider: 'anthropic', baseUrl: 'https://api.anthropic.com',
+          apiKey: 'sk-••••••tore', model: '', jsonMode: true, hasKey: true, readonly: true,
+        }],
+      })
+      expect((await settings.getProfile('missing'))?.apiKey).toBe('sk-fixture-do-not-store')
+      process.env.AI_PROVIDER = 'other'
+      expect(await settings.getProfile()).toMatchObject({ provider: 'openai', baseUrl: 'https://api.deepseek.com/v1' })
+      process.env.AI_BASE_URL = 'https://gateway.example.invalid/api'
+      process.env.AI_MODEL = 'fixture-chat'
+      expect(await settings.getProfile()).toMatchObject({ baseUrl: process.env.AI_BASE_URL, model: 'fixture-chat' })
+      delete process.env.AI_API_KEY
+      expect(await settings.getProfile()).toBeNull()
+      expect(await settings.publicAiSettings()).toEqual({ activeId: '', profiles: [] })
+    } finally {
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else process.env[key] = previous[i]
+      })
+    }
+  })
+
+  it('rebuilds an invalid profile identifier and permits a no-key draft without saved settings', async () => {
+    const table = await settings.saveAiSettings({ activeId: '', profiles: [{ id: 'not valid / old', jsonMode: false }] })
+    expect(table.profiles[0]).toMatchObject({
+      id: expect.stringMatching(/^\w{8}$/), name: '未命名模型', provider: 'openai',
+      baseUrl: '', model: '', apiKey: '', hasKey: false, readonly: false, jsonMode: false,
+    })
+    expect(table.activeId).toBe(table.profiles[0].id)
+    expect(await settings.resolveDraftProfile({})).toMatchObject({
+      id: 'draft', name: '', model: '', baseUrl: '', apiKey: '', jsonMode: true,
+    })
+  })
+
+  it('does not reuse a masked key when the replacement service URL cannot be parsed', async () => {
+    const table = await settings.saveAiSettings({
+      activeId: 'fixture',
+      profiles: [{ id: 'fixture', baseUrl: 'https://gateway.example.invalid/v1', apiKey: 'sk-fixture-test-only' }],
+    })
+    await expect(settings.resolveDraftProfile({ ...table.profiles[0], baseUrl: 'not a model URL' })).rejects.toThrow('重新输入')
+    expect(await settings.getProfile()).toMatchObject({ baseUrl: 'https://gateway.example.invalid/v1' })
+  })
+})

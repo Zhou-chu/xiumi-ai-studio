@@ -9,7 +9,7 @@ import {api,type Asset} from '../../src/editor/api'
 import {createBlock} from '../../src/core/blocks'
 import {useStore} from '../../src/editor/store'
 vi.mock('../../src/editor/ComponentLibrary',()=>({LazyPreview:({block}:any)=><div data-testid="preview" data-block-id={block.id}/>}))
-vi.mock('../../src/editor/api',async original=>({...await original<typeof import('../../src/editor/api')>(),api:{components:vi.fn(),updateTemplate:vi.fn()}}))
+vi.mock('../../src/editor/api',async original=>({...await original<typeof import('../../src/editor/api')>(),api:{components:vi.fn(),updateTemplate:vi.fn(),roleMemory:vi.fn(),saveRoleMemory:vi.fn()}}))
 let host:HTMLDivElement,root:Root
 const initial=useStore.getState()
 const heading=createBlock('heading',{title:'Heading'}),photo=createBlock('image'),html=createBlock('html',{html:'<p>original</p>',label:'HTML label'})
@@ -22,7 +22,7 @@ function state(){return JSON.parse(host.querySelector('output')!.textContent!)}
 async function render(node:ReactNode){await act(async()=>root.render(node));await act(async()=>{await new Promise(r=>setTimeout(r,0))})}
 async function click(selector:string){const el=host.querySelector<HTMLElement>(selector)!;expect(el).toBeTruthy();await act(async()=>el.click())}
 async function value(selector:string,text:string){const el=host.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>(selector)!;const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;await act(async()=>{Object.getOwnPropertyDescriptor(proto,'value')!.set!.call(el,text);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}))})}
-beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;vi.resetAllMocks();useStore.setState(initial,true);vi.mocked(api.components).mockResolvedValue(comps);vi.mocked(api.updateTemplate).mockResolvedValue(template);host=document.createElement('div');document.body.append(host);root=createRoot(host)})
+beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;vi.resetAllMocks();useStore.setState(initial,true);vi.mocked(api.components).mockResolvedValue(comps);vi.mocked(api.roleMemory).mockResolvedValue({});vi.mocked(api.saveRoleMemory).mockResolvedValue({});vi.mocked(api.updateTemplate).mockResolvedValue(template);host=document.createElement('div');document.body.append(host);root=createRoot(host)})
 afterEach(async()=>{await act(async()=>root.unmount());host.remove()})
 it('template toggles, explicit role choice, previews and none use real candidate resolution',async()=>{
  await render(<KitHarness/>);expect(host.querySelector('[data-testid="kit-table"]')).toBeNull();await click('[data-testid="pick-template"]');expect(state().picked).toEqual(['tpl']);expect(host.textContent).toContain('图片版式')
@@ -69,4 +69,13 @@ it('removing photos prunes undersized groups and selection but preserves valid r
 })
 it('group layout availability, automatic layout and empty photos are honest',async()=>{
  await render(<PhotoHarness layout={['img1']} initialGroups={[{id:'g',photos:['a1','a2'],layout:''}]}/>);expect(host.textContent).toContain('没有 2 图版式');await render(<PhotoHarness key="auto" layout={[]} initialGroups={[{id:'g',photos:['a1','a2'],layout:''}]}/>);expect(host.textContent).toContain('排版时决定');await render(<PhotoHarness key="empty" start={[]}/>);expect(host.textContent).toContain('还没有照片')
+})
+
+it('prefers the frame with a real caption over encoded punctuation', () => {
+ const original = createBlock('html', {
+  html: '<figure><img src="/media/plain.jpg"><figcaption>&amp;</figcaption></figure><figure><img src="/media/scene.jpg"><figcaption>活动现场</figcaption></figure>',
+ })
+ const imported = {...template, blocks: [original], roles: {[original.id]: 'other'}}
+ const candidate = kitCandidates([imported], [imported.id], [], []).find(c => c.role === 'img1')
+ expect(candidate?.block.props).toMatchObject({html: expect.stringContaining('/media/scene.jpg')})
 })

@@ -16,10 +16,17 @@ async function seed(page: Page, name: string, blocks: unknown[]) {
 }
 
 test('只缩放文章，不缩放界面；侧栏宽度可以拖动并记住', async ({ page }) => {
+  // Deliberately give the toolbar a fallback font before the web fonts arrive.
+  await page.route('**/*.woff2', async route => {
+    await new Promise(resolve => setTimeout(resolve, 650))
+    await route.continue()
+  })
   await seed(page, '缩放测试', [para('a', '第一段')])
   const phone = page.locator('.phone')
   const toolbar = page.locator('.toolbar')
   const left = page.locator('.panel.left')
+  // Font swap can move the toolbar by a pixel independently of canvas zoom.
+  await page.evaluate(async () => { await document.fonts.ready })
   const w0 = (await phone.boundingBox())!.width
   const toolbar0 = (await toolbar.boundingBox())!.height
   const left0 = (await left.boundingBox())!.width

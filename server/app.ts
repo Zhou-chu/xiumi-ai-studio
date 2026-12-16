@@ -1,22 +1,28 @@
 import { createUploadGate } from './uploadGate'
 import { importArticleImages } from './articleImages'
-import { existsSync } from 'node:fs'
+import { requestSystemOpen } from './systemOpen'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer'
 import { boundedDiskStorage } from './uploadStorage'
+import { createBackupUpload } from './backupUploadBudget'
 import { nanoid } from 'nanoid'
-import { cropAsset, deleteAsset, listAssets, saveAsset, variantPath } from './assets'
+import { cropAsset, deleteAsset, listAssets, saveAsset, saveGlyph, variantPath } from './assets'
+import { APP_ID, DATA, DATA_ENV, LOG_DIR, PACKAGED, TMP_DIR } from './paths'
+import { applyMerge, CATEGORIES, extractBackup, planMerge, resolveLegacy, writeBackup, type MergePlan } from './dataTools'
+import { FINGERPRINT, sanitizeMemory, type TemplateMemory } from '../src/core/templateMemory'
 import { listComponents, removeComponent, saveComponent, updateComponent } from './components'
 import { IMAGE_HOST, safeFetch, WECHAT_IMAGE_HOST } from './net'
 import { aiStatus, chatJson, discoverModels, testConnection, COPY_SYSTEM, DESIGN_SYSTEM, EDIT_SYSTEM, ENRICH_SYSTEM, OUTLINE_SYSTEM, PLACE_SYSTEM } from './ai'
 import { probeEfforts } from './aiModels'
-import { editPrompt, scopeEditResult } from './aiEdit'
+import { editPrompt, resolveEditSelection, scopeEditResult } from './aiEdit'
 import { suggestionPrompt, readSuggestion, SUGGESTION_SYSTEM } from './aiSuggestion'
 import { isRoleId } from '../src/core/roles'
 import { publicAiSettings, resolveDraftProfile, saveAiSettings } from './settings'
 import { importFile } from './importer'
-import { collection, DIRS, ROOT, safeId } from './store'
+import { collection, DIRS, mutateJson, readJson, ROOT, safeId } from './store'
 import { projectCollection } from './projectStore'
 import { addDraft, uploadContentImage, uploadCover, validateDraft, wechatStatus } from './wechat'
 
@@ -24,23 +30,180 @@ type Doc = { id: string; title: string; updatedAt: number; [k: string]: any }
 type Version = { id: string; projectId: string; label: string; createdAt: number; doc: Doc }
 
 
+declare const __XIUMI_VERSION__: string | undefined
+/** 打包时由构建脚本写入；源码运行时读 package.json */
+export const APP_VERSION: string =
+  typeof __XIUMI_VERSION__ === 'string'
+    ? __XIUMI_VERSION__
+    : (() => {
+        try {
+          return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version ?? 'dev'
+        } catch {
+          return 'dev'
+        }
+      })()
+
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i
+const hostname = (host: string) => (host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d+$/, ''))
+
+/**
+ * 只接受本机访问：Host 必须是回环地址（防 DNS 重绑定），跨站页面发来的写请求一律拒绝（防 CSRF）。
+ * 读取类请求（图片、页面）不带 Origin，不受影响。
+ */
+export function localOnly(req: Pick<Request, 'method' | 'headers'>): string | null {
+  if (!LOOPBACK_HOST.test(hostname(String(req.headers.host ?? '')))) return '只允许从本机访问'
+  const origin = req.headers.origin
+  if (origin && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    try {
+      if (!LOOPBACK_HOST.test(new URL(origin).hostname)) return '拒绝来自其他网站的请求'
+    } catch {
+      return '拒绝来自其他网站的请求'
+    }
+  }
+  return null
+}
+
+/** 新建的 .env 模板：只有说明，没有任何值 */
+const ENV_TEMPLATE = `# Xiora AI Studio 公众号接口配置（可选）
+# 填写后保存，并重新启动 Xiora AI Studio。不要把这个文件发给别人。
+# 还需要在公众号后台「设置与开发 → 基本配置」把本机出口 IP 加入白名单。
+WECHAT_APPID=
+WECHAT_APPSECRET=
+`
+
+export interface AppOptions {
+  /** 打包运行时提供：界面上的「退出程序」 */
+  onQuit?: () => void
+  /** 实际监听的端口（显示用） */
+  port?: () => number
+}
+
 /** Build the HTTP application without opening a listener or loading credentials. */
-export function createApp() {
+export function createApp(opts: AppOptions = {}) {
   const projects = projectCollection<Doc>(DIRS.projects)
-  const templates = collection<{ id: string; name: string; blocks: unknown[]; themeId?: string; themeOverrides?: unknown; roles?: Record<string, string>; createdAt: number }>(DIRS.templates)
+  const templates = collection<{ id: string; name: string; blocks: unknown[]; themeId?: string; themeOverrides?: unknown; roles?: Record<string, string>; memory?: TemplateMemory; createdAt: number }>(DIRS.templates)
   const themes = collection<{ id: string; name: string }>(DIRS.themes)
   const versionsOf = (pid: string) => collection<Version>(join(DIRS.versions, safeId(pid)))
-  
+
   const app = express()
   app.disable('x-powered-by')
+  app.use((req, res, next) => {
+    const err = localOnly(req)
+    if (err) return res.status(403).json({ error: err })
+    next()
+  })
+
   app.use(express.json({ limit: '20mb' }))
   const uploadRoute = createUploadGate()
   const upload = multer({ storage: boundedDiskStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 50, fields: 8, fieldSize: 64 * 1024, parts: 58 } })
-  
+
   const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next)
   const MAX_IMPORT_IMAGE = 30 * 1024 * 1024
   const fixName = (n: string) => Buffer.from(n, 'latin1').toString('utf8') // multer 按 latin1 解码中文文件名
-  
+
+  const backupUpload = createBackupUpload(TMP_DIR)
+
+  // ---------- 程序与数据 ----------
+  app.get('/api/app/info', (_req, res) => {
+    res.json({
+      app: APP_ID,
+      version: APP_VERSION,
+      packaged: PACKAGED,
+      pid: process.pid,
+      port: opts.port?.() ?? null,
+      dataDir: DATA,
+      envFile: DATA_ENV,
+      envExists: existsSync(DATA_ENV),
+      logDir: LOG_DIR,
+      canQuit: !!opts.onQuit,
+      canOpenFolder: process.platform === 'win32' || process.platform === 'darwin',
+    })
+  })
+  /** 在资源管理器中打开数据/日志文件夹，或用记事本打开公众号配置文件（不存在时创建只有说明的模板） */
+  app.post('/api/app/open', h(async (req, res) => {
+    const target = String(req.body?.target ?? '')
+    let path: string
+    if (target === 'data') path = DATA
+    else if (target === 'logs') path = LOG_DIR
+    else if (target === 'env') {
+      path = DATA_ENV
+      if (!existsSync(path)) await writeFile(path, ENV_TEMPLATE, { encoding: 'utf8', flag: 'wx' }).catch(() => {})
+    } else throw Object.assign(new Error('未知的目标'), { status: 400 })
+    await mkdir(target === 'env' ? DATA : path, { recursive: true })
+    const opened = await requestSystemOpen(target === 'env' ? 'text' : 'folder', path)
+    res.json({ opened, path })
+  }))
+  app.post('/api/app/quit', (_req, res) => {
+    if (!opts.onQuit) return res.status(404).json({ error: '源码运行时请在终端按 Ctrl+C 关闭' })
+    res.json({ ok: true })
+    setTimeout(() => opts.onQuit?.(), 200)
+  })
+
+  /** 备份：下载 zip（不含 AI 密钥和 .env） */
+  app.get('/api/data/backup', h(async (_req, res) => {
+    const d = new Date()
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
+    res.setHeader('Content-Type', 'application/zip')
+    res.setHeader('Content-Disposition', `attachment; filename="xiora-backup-${stamp}.zip"; filename*=UTF-8''${encodeURIComponent(`Xiora备份-${stamp}.zip`)}`)
+    await writeBackup(res, APP_VERSION)
+  }))
+  // 恢复与迁移都分两步：先预览（不写任何文件），用户确认后再执行
+  const restores = new Map<string, { dir: string; created: number }>()
+  const restoreExpired = (created: number) => Date.now() - created >= 3_600_000
+  const planView = (p: MergePlan) => ({
+    source: p.source,
+    target: p.target,
+    counts: Object.fromEntries(Object.entries(p.counts).map(([k, v]) => [k, { ...v, label: CATEGORIES[k as keyof typeof CATEGORIES].label }])),
+    ignored: p.ignored,
+    ai: p.ai,
+    env: p.env,
+  })
+  app.post('/api/data/restore', backupUpload, h(async (req, res) => {
+    if (!req.file) throw Object.assign(new Error('缺少备份文件'), { status: 400 })
+    const uploadPath = req.file.path
+    const token = nanoid(12).replace(/[^\w]/g, 'x')
+    const dir = join(TMP_DIR, `restore-${token}`)
+    let plan: ReturnType<typeof planView>
+    try {
+      try {
+        for (const [k, v] of restores) {
+          if (!restoreExpired(v.created)) continue
+          restores.delete(k)
+          await rm(v.dir, { recursive: true, force: true })
+        }
+        await extractBackup(uploadPath, dir)
+        plan = planView(await planMerge(dir, null))
+      } finally {
+        await rm(uploadPath, { force: true })
+      }
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true })
+      throw error
+    }
+    restores.set(token, { dir, created: Date.now() })
+    res.json({ token, plan })
+  }))
+  app.post('/api/data/restore/:token/apply', h(async (req, res) => {
+    const r = restores.get(String(req.params.token))
+    const expired = () => Object.assign(new Error('恢复会话已过期，请重新选择备份文件'), { status: 404 })
+    if (!r) throw expired()
+    restores.delete(String(req.params.token))
+    try {
+      if (restoreExpired(r.created)) throw expired()
+      res.json(await applyMerge(await planMerge(r.dir, null)))
+    } finally {
+      await rm(r.dir, { recursive: true, force: true })
+    }
+  }))
+  app.post('/api/data/migrate/preview', h(async (req, res) => {
+    const { dataDir, envFile } = resolveLegacy(String(req.body?.path ?? ''))
+    res.json({ plan: planView(await planMerge(dataDir, envFile)) })
+  }))
+  app.post('/api/data/migrate/apply', h(async (req, res) => {
+    const { dataDir, envFile } = resolveLegacy(String(req.body?.path ?? ''))
+    res.json(await applyMerge(await planMerge(dataDir, envFile)))
+  }))
+
   // ---------- 素材 ----------
   app.get('/media/:file', h(async (req, res) => {
     const p = await variantPath(String(req.params.file), req.query.fit as string | undefined, Number(req.query.w) || undefined)
@@ -54,18 +217,29 @@ export function createApp() {
     for (const f of files) out.push(await saveAsset(f.buffer, fixName(f.originalname)))
     res.json(out)
   }))
+  // 编辑回放：文字栅格图（data URL）→ /media/rp-*.png，之后走和普通图片相同的微信上传
+  app.post('/api/replay/glyphs', h(async (req, res) => {
+    const images: unknown[] = Array.isArray(req.body?.images) ? req.body.images.slice(0, 800) : []
+    const map: Record<string, string> = {}
+    for (const d of images) {
+      if (typeof d !== 'string') continue
+      const file = await saveGlyph(d)
+      if (file) map[d] = `/media/${file}?w=2400`
+    }
+    res.json(map)
+  }))
   app.post('/api/assets/:id/crop', h(async (req, res) => res.json(await cropAsset(String(req.params.id), req.body))))
   app.delete('/api/assets/:id', h(async (req, res) => {
     await deleteAsset(String(req.params.id))
     res.json({ ok: true })
   }))
-  
+
   // ---------- 导入 ----------
   app.post('/api/import', uploadRoute(upload.single('file'), async (req, res) => {
     if (!req.file) throw Object.assign(new Error('缺少文件'), { status: 400 })
     res.json(await importFile(req.file.buffer, fixName(req.file.originalname)))
   }))
-  
+
   /** 载入仓库内的验收样例（约 2000 字 + 10 张图） */
   app.post('/api/samples/load', h(async (_req, res) => {
     const dir = join(ROOT, 'samples')
@@ -78,7 +252,7 @@ export function createApp() {
     }
     res.json({ text: await readFile(join(dir, 'activity.txt'), 'utf8'), assets })
   }))
-  
+
   // ---------- 项目与版本 ----------
   app.get('/api/projects', h(async (_req, res) => {
     const list = await projects.list()
@@ -117,7 +291,7 @@ export function createApp() {
     if (!v) return res.status(404).json({ error: '版本不存在' })
     res.json(v)
   }))
-  
+
   // ---------- 模板收藏与自定义主题 ----------
   app.get('/api/templates', h(async (_req, res) => res.json((await templates.list()).sort((a, b) => b.createdAt - a.createdAt))))
   app.post('/api/templates', h(async (req, res) => {
@@ -138,14 +312,47 @@ export function createApp() {
   app.put('/api/templates/:id', h(async (req, res) => {
     const t = await templates.get(String(req.params.id))
     if (!t) return res.status(404).json({ error: '模板不存在' })
-    const ids = new Set((t.blocks as { id?: string }[]).map((b) => b.id))
-    const roles: Record<string, string> = {}
-    if (req.body?.roles && typeof req.body.roles === 'object') {
-      for (const [k, v] of Object.entries(req.body.roles)) if (ids.has(k) && isRoleId(v)) roles[k] = v
+    const rawRoles: unknown = req.body?.roles
+    const next = { ...t }
+    if (rawRoles != null) {
+      if (typeof rawRoles !== 'object' || Array.isArray(rawRoles)) return res.status(400).json({ error: '模块名称应为「模块 ID → 标准名称」映射' })
+      const ids = new Set((t.blocks as { id?: string }[]).map((b) => b.id))
+      const roles: Record<string, string> = {}
+      for (const [k, v] of Object.entries(rawRoles)) if (ids.has(k) && isRoleId(v)) roles[k] = v
+      next.roles = roles
     }
-    const next = { ...t, ...(typeof req.body?.name === 'string' && req.body.name.trim() && { name: req.body.name.trim().slice(0, 60) }), ...(req.body?.roles && { roles }) }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (name) next.name = name.slice(0, 60)
+    // 套用时做过的选择（用哪个模块、示例文字留不留），下次选这个模板时沿用；传 null 清空
+    if (req.body && 'memory' in req.body) {
+      const memory = sanitizeMemory(req.body.memory)
+      if (memory) next.memory = memory
+      else delete next.memory
+    }
     await templates.put(next)
     res.json(next)
+  }))
+  // ---------- 记住改过的标准名称：模块结构指纹 → 标准名称，其他模板和组件里同样的模块直接沿用 ----------
+  const ROLE_MEMORY = join(DATA, 'role-memory.json')
+  const MAX_ROLE_MEMORY = 2000
+  type RoleMemory = Record<string, { role: string; at: number }>
+  const roleMemoryOf = (m: unknown): Record<string, string> =>
+    m && typeof m === 'object' ? Object.fromEntries(Object.entries(m as RoleMemory).filter(([k, v]) => FINGERPRINT.test(k) && isRoleId(v?.role)).map(([k, v]) => [k, v.role])) : {}
+  app.get('/api/role-memory', h(async (_req, res) => res.json(roleMemoryOf(await readJson<unknown>(ROLE_MEMORY, {})))))
+  app.put('/api/role-memory', h(async (req, res) => {
+    const set = req.body?.set && typeof req.body.set === 'object' ? Object.entries(req.body.set as Record<string, unknown>) : []
+    const remove: unknown[] = Array.isArray(req.body?.remove) ? req.body.remove : []
+    let out: Record<string, string> = {}
+    await mutateJson<RoleMemory>(ROLE_MEMORY, {}, (m) => {
+      if (!m || typeof m !== 'object' || Array.isArray(m)) throw Object.assign(new Error('名称记忆文件已损坏，请删除数据目录里的 role-memory.json 后重试'), { status: 500 })
+      const now = Date.now()
+      for (const [k, v] of set.slice(0, 500)) if (FINGERPRINT.test(k) && isRoleId(v)) m[k] = { role: v, at: now }
+      for (const k of remove.slice(0, 500)) if (typeof k === 'string' && FINGERPRINT.test(k)) delete m[k]
+      const keys = Object.keys(m)
+      if (keys.length > MAX_ROLE_MEMORY) for (const k of keys.sort((a, b) => (m[a]?.at ?? 0) - (m[b]?.at ?? 0)).slice(0, keys.length - MAX_ROLE_MEMORY)) delete m[k]
+      out = roleMemoryOf(m)
+    })
+    res.json(out)
   }))
   app.delete('/api/templates/:id', h(async (req, res) => {
     await templates.remove(String(req.params.id))
@@ -168,7 +375,7 @@ export function createApp() {
     await themes.remove(String(req.params.id))
     res.json({ ok: true })
   }))
-  
+
   // ---------- AI ----------
   app.get('/api/ai/status', h(async (req, res) => res.json(await aiStatus(req.query.profileId as string | undefined))))
   app.get('/api/settings/ai', h(async (_req, res) => res.json(await publicAiSettings())))
@@ -177,7 +384,7 @@ export function createApp() {
   app.post('/api/settings/ai/models', h(async (req, res) => {
     res.json(await discoverModels(await resolveDraftProfile(req.body ?? {})))
   }))
-  
+
   app.post('/api/settings/ai/test', h(async (req, res) => {
     const profile = await resolveDraftProfile(req.body ?? {})
     const t0 = Date.now()
@@ -266,10 +473,8 @@ ${JSON.stringify(b.layouts ?? {})}`
     res.json(await chatJson(PLACE_SYSTEM, user, { defaultMaxTokens: 3000, temperature: 0.3, profileId: pid(req) }))
   }))
   app.post('/api/ai/suggest-instruction', h(async (req, res) => {
-    const { context, selectedId } = req.body
-    if (selectedId !== undefined && (Array.isArray(selectedId) ? !selectedId.length || selectedId.some(id => typeof id !== 'string' || !id) : typeof selectedId !== 'string' || !selectedId)) {
-      throw Object.assign(new Error('无效的选中模块'), { status: 400 })
-    }
+    const { context } = req.body
+    const selectedId = resolveEditSelection(context, req.body.selectedId, req.body.selectedIds)
     const prompt = suggestionPrompt(context, selectedId)
     const controller = new AbortController()
     const disconnect = () => { if (!res.writableEnded) controller.abort() }
@@ -289,14 +494,12 @@ ${JSON.stringify(b.layouts ?? {})}`
   }))
   app.post('/api/ai/edit', h(async (req, res) => {
     const { context, instruction } = req.body
-    const selectedId = req.body.selectedId ?? context?.focus?.ids ?? context?.focus?.id
-    if (selectedId !== undefined && (Array.isArray(selectedId) ? !selectedId.length || selectedId.some(id => typeof id !== 'string' || !id) : typeof selectedId !== 'string' || !selectedId)) {
-      throw Object.assign(new Error('无效的选中模块'), { status: 400 })
-    }
+    const selectedId = resolveEditSelection(context, req.body.selectedId, req.body.selectedIds)
     const user = editPrompt(context, instruction, selectedId)
-    res.json(scopeEditResult(await chatJson(EDIT_SYSTEM, user, { defaultMaxTokens: 6000, profileId: pid(req) }), selectedId))
+    const result = scopeEditResult(await chatJson(EDIT_SYSTEM, user, { defaultMaxTokens: 6000, profileId: pid(req) }), selectedId, context)
+    res.json({ ...result, selectionPolicy: 'strict', ignoredOps: 0 })
   }))
-  
+
   // ---------- 文章抓取（导入公众号推文 / 参考风格） ----------
   async function fetchPage(raw: string) {
     const r = await safeFetch(raw, {
@@ -340,7 +543,7 @@ ${JSON.stringify(b.layouts ?? {})}`
     await Promise.all([worker(), worker(), worker(), worker()])
     res.json(out)
   }))
-  
+
   // ---------- 微信公众号 ----------
   app.get('/api/wechat/status', (_req, res) => {
     res.json(wechatStatus())
@@ -370,18 +573,25 @@ ${JSON.stringify(b.layouts ?? {})}`
     const c = await uploadCover(`${m[1]}#cover`, coverPath)
     res.json(await addDraft({ title, author, digest, content: html, thumb_media_id: c.media_id }))
   }))
-  
+
   // ---------- 生产环境静态文件 ----------
   const dist = join(ROOT, 'dist')
   if (existsSync(dist)) {
     app.use(express.static(dist))
     app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(join(dist, 'index.html')))
   }
-  
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err)
     const status = err.status ?? (err instanceof multer.MulterError ? 413 : 500)
     if (status >= 500) console.error(err)
     res.status(status).json({ error: err.message ?? String(err) })
   })
   return app
+}
+
+/** 启动时的一行状态说明（不含密钥） */
+export async function statusLine(port: number) {
+  const ai = await aiStatus()
+  return `Xiora AI Studio ${APP_VERSION} http://127.0.0.1:${port}  AI:${ai.enabled ? `${ai.name} / ${ai.model}` : '规则模式'}  微信:${wechatStatus().configured ? '已配置' : '未配置'}  数据:${DATA}`
 }

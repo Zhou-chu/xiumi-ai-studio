@@ -72,7 +72,7 @@ it('imported-text controls show four alignment choices and the selected state', 
     act(() => button!.click())
     expect(button!.getAttribute('aria-pressed')).toBe('true')
   }
-  expect([...host.querySelectorAll<HTMLButtonElement>('[data-testid="slot-t1"] button')].every(b => b.disabled)).toBe(true)
+  expect([...host.querySelectorAll<HTMLButtonElement>('[data-testid="slot-t1"] .align-btns button')].filter(b => b.disabled)).toHaveLength(4)
 })
 
 it('keeps cover title alignment separate from image and subtitle fields', () => {

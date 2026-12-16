@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import { MAX_INPUT_PIXELS, withImageBudget } from './imageBudget'
 // 素材库：上传、按需裁切缩放（微信相册统一比例）、裁剪另存。
 import { existsSync } from 'node:fs'
-import { readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { nanoid } from 'nanoid'
 import sharp from 'sharp'
@@ -145,4 +146,27 @@ export async function wechatReady(path: string): Promise<{ buf: Buffer; mime: st
 
 export async function cleanCache() {
   for (const f of await readdir(DIRS.cache)) await rm(join(DIRS.cache, f), { force: true })
+}
+
+export function saveGlyph(dataUrl: string): Promise<string | null> {
+  return withImageBudget(async () => {
+  const m = dataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/)
+  if (!m) return null
+  const buf = Buffer.from(m[1], 'base64')
+  if (buf.length > 2_000_000) return null
+  const meta = await sharp(buf, { limitInputPixels: MAX_INPUT_PIXELS }).metadata().catch(() => null)
+  if (meta?.format !== 'png') return null
+  const file = `rp-${createHash('sha1').update(buf).digest('hex').slice(0, 24)}.png`
+  const path = join(DIRS.assets, file)
+  if (!existsSync(path)) {
+    const temporary = join(DIRS.assets, `.${file}.${nanoid()}.tmp`)
+    try { await writeFile(temporary, buf, { flag: 'wx' }); await rename(temporary, path) }
+    catch (error) {
+      try { await rm(temporary, { force: true }) }
+      catch { if (error instanceof Error) Object.assign(error, { cleanupFailures: 1 }); console.warn('Managed glyph cleanup failed for a newly created output') }
+      throw error
+    }
+  }
+  return file
+  })
 }

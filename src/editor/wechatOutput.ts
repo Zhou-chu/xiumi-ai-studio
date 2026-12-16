@@ -1,12 +1,12 @@
 // 输出到微信：图片处理（内嵌 / 上传微信 / 原链接）+ 富文本剪贴板。
 // 剪贴板写入方式参考 doocs/md（WTFPL）：ClipboardItem 优先，execCommand 兜底；首尾加零高度段落。
-import { compileDoc, css, type CompileResult } from '../core/compiler'
+import { compileDoc, compileReplay, css, REPLAY_ERROR, type CompileResult } from '../core/compiler'
 import { fitRatio } from '../core/photos'
 import { asciiHtml, makeZip, replaceLocalImages, checkedXiumiParts } from '../core/xiumiExport'
 import type { Doc } from '../core/types'
 import { api } from './api'
 
-export const REPLAY_LOCAL_ONLY = '编辑回放暂只支持本地 HTML，请下载保留回放的 HTML 文件；公众号与秀米导出尚未验证。'
+export const REPLAY_LOCAL_ONLY = '编辑回放的公众号复制、上传和草稿推送暂未开放。可下载本地 HTML，或对符合条件的文章下载秀米导入文件；实际导入效果仍须在秀米核对。'
 
 export function hasReplay(doc: Doc): boolean {
   return doc.blocks.some(block => block.type === 'replay')
@@ -188,9 +188,21 @@ function xiumiZip(files: { name: string; data: Uint8Array }[], images: number): 
 
 /** 导出给秀米（不需要公众号接口）：本地图片换成占位图，另附按出现顺序编号的图片包 */
 export async function xiumiPackage(doc: Doc, onProgress?: (msg: string) => void): Promise<XiumiDownload> {
-  assertReplayCanPublish(doc)
-  checkedXiumiParts(compileDoc(doc).html)
-  const replaced = replaceLocalImages(compileDoc(doc).html, (url, i) => placeholder(i + 1, fitRatio(url)))
+  for (const block of doc.blocks) {
+    if (block.type !== 'replay') continue
+    const replay = compileReplay(block)
+    if (/<image\s[^>]*\b(?:xlink:)?href="(?:\/media\/|https?:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|"))/i.test(replay.html)) {
+      throw new Error('编辑回放里有本地图片：秀米不能替换动画内部的图片。请下载本地 HTML，或改用普通图片模块后重试。')
+    }
+    if (/<image\s[^>]*\b(?:xlink:)?href="data:/i.test(replay.html)) {
+      throw new Error('编辑回放里有内嵌图片：秀米无法保留这些图片。请下载本地 HTML，或改用普通图片模块后重试。')
+    }
+  }
+  const compiled = compileDoc(doc)
+  const problem = hasReplay(doc) && compiled.warnings.find(w => w.startsWith(REPLAY_ERROR) || w.includes('模块数据异常，已跳过输出'))
+  if (problem) throw new Error(`秀米导出已停止：${problem}`)
+  checkedXiumiParts(compiled.html)
+  const replaced = replaceLocalImages(compiled.html, (url, i) => placeholder(i + 1, fitRatio(url)))
   const { urls } = replaced
   const files = xiumiFiles(replaced.html)
   for (const [i, url] of urls.entries()) {

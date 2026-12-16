@@ -10,7 +10,8 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 900 }, { name: '
     const title = page.getByLabel('文章标题', { exact: true })
     await title.fill('浮层验收：计算机系统概论')
     const article = await page.getByTestId('canvas').innerHTML()
-    await page.getByTestId('toolbar-more').click()
+    const more = page.getByTestId('toolbar-more')
+    await more.click()
     const trigger = page.getByTestId('open-ai-settings')
     await trigger.click()
     const dialog = page.getByRole('dialog')
@@ -60,7 +61,14 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 900 }, { name: '
     await cdp.detach()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
-    await expect(trigger).toBeFocused()
+    if (viewport.width <= 700) {
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(more).toBeFocused()
+      await expect(trigger).toBeHidden()
+    } else {
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
+      await expect(trigger).toBeFocused()
+    }
     await expect(title).toHaveValue('浮层验收：计算机系统概论')
     expect(await page.getByTestId('canvas').innerHTML()).toBe(article)
   })

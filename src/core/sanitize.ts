@@ -6,7 +6,7 @@ import DOMPurify from 'isomorphic-dompurify'
 
 const TAGS = new Set([
   'section', 'p', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'br', 'img', 'a',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
   'colgroup', 'col', 'figure', 'figcaption', 'pre', 'code', 'sup', 'sub', 'hr', 'font',
 ])
 const SVG_TAGS = new Set([

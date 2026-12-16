@@ -1,0 +1,72 @@
+/* Compact workspace switching. Toolbar overflow stays in the fork chrome. */
+.app > .workspace > .workspace-switcher { display: none; }
+
+@media (max-width: 1180px) {
+  .app > .toolbar { height: auto; min-height: 52px; flex-wrap: wrap; padding-block: 6px; }
+  .app > .toolbar > .title-input { min-width: 0; flex: 1 1 10rem; }
+}
+
+@media (max-width: 1100px) {
+  .app > .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+  }
+  .app > .workspace > .workspace-switcher {
+    display: flex;
+    grid-area: 1 / 1;
+    padding: 2px 8px;
+    gap: 4px;
+    background: var(--ui-panel, var(--panel));
+    color: var(--ui-text, var(--text));
+    border-bottom: 1px solid var(--ui-line, var(--line));
+  }
+  .app > .workspace > .workspace-switcher > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    color: inherit;
+    background: transparent;
+    border-color: transparent;
+  }
+  .app > .workspace > .workspace-switcher > button[aria-pressed='true'] {
+    background: var(--ui-hover, var(--brand-soft));
+    border-color: var(--ui-focus, var(--brand));
+  }
+  .app > .workspace > :is(.panel.left, .panel.right, .canvas-wrap) {
+    grid-area: 2 / 1;
+    min-width: 0;
+    min-height: 0;
+    border-inline: 0;
+  }
+  .app > .workspace > .panel-resizer,
+  .app > .workspace:not([data-workspace-view='left']) > .panel.left,
+  .app > .workspace:not([data-workspace-view='right']) > .panel.right,
+  .app > .workspace:not([data-workspace-view='canvas']) > .canvas-wrap {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .canvas-wrap > .canvas-scroll > .phone { max-width: 100%; }
+  .modal-mask > .modal { max-width: calc(100vw - 16px); }
+}
+
+/* Phones use the same compact disclosure in light and dark UI modes. */
+@media (max-width: 700px) {
+  .app > .toolbar { position: relative; overflow: visible; }
+  .app > .toolbar > .toolbar-overflow { display: block; position: static; flex: none; }
+  :root:not([data-color-mode='dark']) .app > .toolbar > .toolbar-overflow { order: 12; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary {
+    display: none; position: absolute; z-index: 30; top: 100%; right: 8px;
+    width: min(240px, calc(100% - 16px)); max-height: 60dvh; overflow-y: auto;
+    flex-direction: column; align-items: stretch; gap: 6px; padding: 8px;
+    background: var(--ui-panel, var(--panel)); color: var(--ui-text, var(--text));
+    border: 1px solid var(--ui-line, var(--line)); border-radius: 8px;
+  }
+  .app > .toolbar > .toolbar-overflow[data-open='true'] > .toolbar-secondary { display: flex; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary > button,
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary select { min-height: 44px; }
+  .app > .toolbar > .toolbar-overflow > .toolbar-secondary > button { text-align: left; }
+}

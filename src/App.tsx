@@ -271,6 +271,9 @@ export default function App() {
     >
       <div className={`app ${dragLabel !== null ? 'dragging' : ''}`}>
         <Toolbar />
+        {import.meta.env.MODE === 'preview' && <div role="note" data-testid="static-preview-notice" style={{ padding: '6px 12px', textAlign: 'center', borderBottom: '1px solid currentColor' }}>
+          静态演示 · 仅浏览器临时文稿，刷新后清空 · AI、上传及发布不可用 · 请勿输入真实资料
+        </div>}
         <ReplayHost />
         <Workspace>
           <LeftPanel />

@@ -63,9 +63,15 @@ export function defaultReplay(): ReplayDoc {
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : d)
+const readNumber = (v: unknown) => typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : Number.NaN
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const num = (v: unknown, d: number, min: number, max: number) => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : Number.NaN
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d
+  const n = readNumber(v)
+  return Number.isFinite(n) ? clamp(n, min, max) : d
+}
+const positiveTiming = (v: unknown, min: number, max: number) => {
+  const n = readNumber(v)
+  return Number.isFinite(n) && n > 0 ? clamp(n, min, max) : undefined
 }
 const pick = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d)
 const COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
@@ -149,10 +155,12 @@ export function normalizeReplay(raw: unknown): ReplayDoc {
   const pb = isObj(r.playback) ? r.playback : {}
   const playback: ReplayDoc['playback'] = { trigger: pick(pb.trigger, ['auto', 'tap'] as const, 'auto'), pace: pick(pb.pace, PACES, 'fast') }
   if (isObj(pb.loop)) playback.loop = { hold: num(pb.loop.hold, 2, 0, 30) }
-  if (pb.start !== undefined && Number(pb.start) > 0) playback.start = num(pb.start, 0, 0, 3600)
+  const start = positiveTiming(pb.start, 0, 3600)
+  if (start !== undefined) playback.start = start
   if (typeof pb.triggerId === 'string' && /^[A-Za-z][\w-]{0,30}$/.test(pb.triggerId)) playback.triggerId = pb.triggerId
   if (pb.replay === true) playback.replay = true
-  if (pb.typeSpeed !== undefined && Number(pb.typeSpeed) > 0) playback.typeSpeed = num(pb.typeSpeed, 10, 2, 60)
+  const typeSpeed = positiveTiming(pb.typeSpeed, 2, 60)
+  if (typeSpeed !== undefined) playback.typeSpeed = typeSpeed
 
   const th = isObj(r.theme) ? r.theme : {}
   const palette = (Array.isArray(th.cursorPalette) ? th.cursorPalette : []).map((c: unknown) => color(c, '')).filter(Boolean).slice(0, 8)
@@ -161,6 +169,7 @@ export function normalizeReplay(raw: unknown): ReplayDoc {
   const bu = isObj(r.budget) ? r.budget : {}
   const scenes = (Array.isArray(r.scenes) ? r.scenes : []).slice(0, 12).map(scene)
 
+  const normalizedGlyphs = glyphs(r.glyphs)
   return {
     canvas: { width: 750, background },
     playback,
@@ -174,7 +183,7 @@ export function normalizeReplay(raw: unknown): ReplayDoc {
     },
     cursors: { count: Math.round(num(cu.count, 3, 1, 6)), show: cu.show === undefined ? true : !!cu.show, ...(names && names.some(Boolean) && { names }) },
     budget: { sceneKB: num(bu.sceneKB, 80, 5, 2000), totalKB: num(bu.totalKB, 400, 10, 10000) },
-    ...(glyphs(r.glyphs) && { glyphs: glyphs(r.glyphs) }),
+    ...(normalizedGlyphs && { glyphs: normalizedGlyphs }),
     scenes: scenes.length ? scenes : d.scenes,
   }
 }

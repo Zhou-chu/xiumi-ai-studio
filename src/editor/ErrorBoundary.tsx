@@ -21,7 +21,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; key: 
   }
 
   componentDidCatch(error: Error) {
-    console.error('[XIUMI] render error:', error)
+    console.error('[Xiora] render error:', error)
   }
 
   reset = () => this.setState({ error: null })

@@ -57,3 +57,17 @@ it('waits for already-started image tasks before rolling back an overall convers
  mock.convertToHtml.mockImplementation(async()=>{void mock.imageHandler({read:async()=>Buffer.from('image').toString('base64')});await new Promise(resolve=>setImmediate(resolve));throw Error('conversion failed')})
  const result=importFile(validDocx,'pending.docx').catch(error=>error);await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));finish();expect((await result).message).toBe('conversion failed');expect(mock.deleteAsset).toHaveBeenCalledWith('late-owned')
 })
+
+it('preserves Word heading levels up to the three levels supported by the editor', async () => {
+  mock.convertToHtml.mockResolvedValue({ value: '<h1>活动纪要</h1><h2>现场</h2><h3>签到</h3><h4>引导</h4><h6>补充</h6>' })
+  expect((await importFile(validDocx, 'paper.docx')).text).toBe('# 活动纪要\n\n## 现场\n\n### 签到\n\n#### 引导\n\n#### 补充')
+})
+
+it.each([
+  ['<h2>成员</h2><p>参与记录。</p>', '## 成员\n\n参与记录。'],
+  ['<ul><li>签到</li></ul><p>参与记录。</p>', '- 签到\n\n参与记录。'],
+  ['<table><tr><td>时间</td></tr><tr><td>9:00</td></tr></table>', '| 时间 |\n| --- |\n| 9:00 |'],
+])('uses the Word filename as title without consuming the first structured block: %s', async (value, body) => {
+  mock.convertToHtml.mockResolvedValue({ value })
+  expect((await importFile(validDocx, '活动安排.docx')).text).toBe('# 活动安排\n\n' + body)
+})

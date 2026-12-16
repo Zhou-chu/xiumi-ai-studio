@@ -6,10 +6,9 @@ import {ArticleImportModal} from '../../src/editor/ArticleImport'
 import {useStore,emptyDoc,saveBeforeLeave} from '../../src/editor/store'
 import {api} from '../../src/editor/api'
 vi.mock('../../src/editor/store',async original=>({...await original<typeof import('../../src/editor/store')>(),saveBeforeLeave:vi.fn().mockResolvedValue(true)}))
-vi.mock('../../src/editor/ImportWizard',()=>({ImportWizard:({initialText,initialImages,onClose}:any)=><div data-testid="wizard"><output>{initialText}</output><span>{initialImages.length}</span><button onClick={onClose}>close-wizard</button></div>}))
 vi.mock('../../src/editor/api',async original=>({...await original<typeof import('../../src/editor/api')>(),api:{fetchArticle:vi.fn(),fetchAssets:vi.fn(),saveTheme:vi.fn(),saveTemplate:vi.fn(),saveComponent:vi.fn()}}))
 let host:HTMLDivElement,root:Root
-const close=vi.fn(),initial=useStore.getState()
+const close=vi.fn(),relayout=vi.fn(),initial=useStore.getState()
 const html='<html><head><title>Imported title</title><meta name="description" content="digest"></head><body><h1 id="activity-name">Imported title</h1><div id="js_name">Account</div><div id="js_content"><h2>Section</h2><p>Article body content.</p></div></body></html>'
 async function flush(){await act(async()=>{await new Promise(r=>setTimeout(r,0))})}
 async function click(selector:string){const el=host.querySelector<HTMLElement>(selector)!;expect(el).toBeTruthy();await act(async()=>el.click())}
@@ -18,7 +17,7 @@ async function fetched(source=html){vi.mocked(api.fetchArticle).mockResolvedValu
 beforeEach(async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;vi.resetAllMocks();useStore.setState({...initial,doc:emptyDoc()},true)
  vi.mocked(saveBeforeLeave).mockResolvedValue(true);vi.mocked(api.fetchAssets).mockResolvedValue({});vi.mocked(api.saveTemplate).mockResolvedValue({} as any);vi.mocked(api.saveTheme).mockResolvedValue({} as any);vi.mocked(api.saveComponent).mockResolvedValue({duplicate:false} as any)
- host=document.createElement('div');document.body.append(host);root=createRoot(host);await act(async()=>root.render(<ArticleImportModal onClose={close}/>))
+ host=document.createElement('div');document.body.append(host);root=createRoot(host);await act(async()=>root.render(<ArticleImportModal onClose={close} onRelayout={relayout}/>))
 })
 afterEach(async()=>{await act(async()=>root.unmount());host.remove()})
 it('validates input, reports fetch failure and verification pages without touching the document',async()=>{
@@ -48,7 +47,7 @@ it('relayout downloads images and passes local rewritten content to wizard',asyn
  const source=html.replace('</div></body>','<img src="https://img.xiumi.us/xmi/ua/photo.png"></div></body>');await fetched(source)
  vi.mocked(api.fetchAssets).mockResolvedValue({'https://img.xiumi.us/xmi/ua/photo.png':{id:'img',file:'local.jpg',name:'photo'}} as any)
  await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]')
- expect(host.querySelector('[data-testid="wizard"]')?.textContent).toContain('/media/local.jpg');expect(saveBeforeLeave).not.toHaveBeenCalled();await click('[data-testid="wizard"] button');expect(close).toHaveBeenCalled()
+ expect(relayout).toHaveBeenCalledExactlyOnceWith({ text:expect.stringContaining('/media/local.jpg'),images:[{id:'img',file:'local.jpg',name:'photo'}] });expect(saveBeforeLeave).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled()
 })
 it('keep mode rehosts images, creates theme and components with duplicate counts',async()=>{
  const source=html.replace('</div></body>','<img src="https://img.xiumi.us/xmi/ua/photo.png"></div></body>');await fetched(source)
@@ -77,7 +76,7 @@ it('final save failure retains imported content without false completion',async(
  await fetched();await click('[data-testid="article-authorized"]');vi.mocked(saveBeforeLeave).mockResolvedValueOnce(true).mockResolvedValueOnce(false);await click('[data-testid="article-import"]');expect(useStore.getState().doc.title).toBe('Imported title');expect(close).not.toHaveBeenCalled()
 })
 it('plain article relayout needs no download and keep mode remains selectable',async()=>{
- await fetched();await click('[data-testid="mode-relayout"]');await click('[data-testid="mode-keep"]');await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]');expect(api.fetchAssets).not.toHaveBeenCalled();expect(host.querySelector('[data-testid="wizard"]')).toBeTruthy()
+ await fetched();await click('[data-testid="mode-relayout"]');await click('[data-testid="mode-keep"]');await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]');expect(api.fetchAssets).not.toHaveBeenCalled();expect(relayout).toHaveBeenCalledExactlyOnceWith({text:expect.stringContaining('Article body content.'),images:[]})
 })
 
 it('fetching an empty document is rejected, and closing an idle dialog is immediate',async()=>{
@@ -104,5 +103,18 @@ it('cancel during theme or component write stops remaining work, with honest par
  const doc=useStore.getState().doc;await fetched();await act(async()=>[...host.querySelectorAll<HTMLLabelElement>('label.check')].find(x=>x.textContent?.includes('提取配色'))!.querySelector('input')!.click());await click('[data-testid="article-authorized"]');let finish!:(value:any)=>void;vi.mocked(api.saveTheme).mockReturnValue(new Promise(r=>{finish=r}));await click('[data-testid="article-import"]');await click('button.close');await act(async()=>finish({}));expect(api.saveTemplate).not.toHaveBeenCalled();expect(useStore.getState().doc).toBe(doc)
 })
 it('relayout keeps unmapped image URLs and tab navigation returns to URL mode',async()=>{
- await click('nav button:nth-child(2)');await click('nav button:first-child');await fetched(html.replace('</div></body>','<img src="https://img.xiumi.us/a.png"></div></body>'));await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]');expect(host.querySelector('[data-testid="wizard"]')?.textContent).toContain('https://img.xiumi.us/a.png')
+ await click('nav button:nth-child(2)');await click('nav button:first-child');await fetched(html.replace('</div></body>','<img src="https://img.xiumi.us/a.png"></div></body>'));await click('[data-testid="mode-relayout"]');await click('[data-testid="article-authorized"]');await click('[data-testid="article-import"]');expect(relayout).toHaveBeenCalledExactlyOnceWith({text:expect.stringContaining('https://img.xiumi.us/a.png'),images:[]})
+})
+
+it('initial article fetch reports a cancelled request and permits retry without losing the draft', async () => {
+ const doc = useStore.getState().doc
+ const target = 'https://example.com/retry'
+ vi.mocked(api.fetchArticle).mockRejectedValueOnce(null).mockResolvedValueOnce({html} as any)
+ await act(async () => root.render(null))
+ await act(async () => root.render(<ArticleImportModal initialUrl={target} onClose={close} />))
+ expect(useStore.getState().toast?.text).toBe('导入失败，请重试。')
+ await click('button.primary')
+ expect(api.fetchArticle).toHaveBeenNthCalledWith(2, target)
+ expect(host.querySelector('.article-preview')?.textContent).toContain('Article body')
+ expect(useStore.getState().doc).toBe(doc)
 })

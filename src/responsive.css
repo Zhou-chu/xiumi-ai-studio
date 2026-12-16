@@ -18,6 +18,17 @@
   .toolbar > .spacer { display: none; }
 }
 
+/* On a desktop that wraps the light toolbar, keep each row independent
+   of the current UI typeface's native line metrics. Touch still uses 44px targets. */
+@media (1100px < width <= 1600px) and (pointer: fine) {
+  :root:not([data-color-mode='dark']) .app > .toolbar { line-height: 18px; }
+  :root:not([data-color-mode='dark']) .app > .toolbar > :is(button, .title-input),
+  :root:not([data-color-mode='dark']) .app > .toolbar .toolbar-secondary > button,
+  :root:not([data-color-mode='dark']) .app > .toolbar .color-mode-control select {
+    min-block-size: 32px;
+  }
+}
+
 @media (max-width: 1100px) {
   .app { height: 100dvh; }
 

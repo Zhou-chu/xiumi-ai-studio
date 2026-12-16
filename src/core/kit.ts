@@ -104,8 +104,12 @@ function placeholder(ratio: string, label: string): string {
 
 /** 图片位：有图输出图片；空位在画布中显示占位图，导出时为空 */
 function pic(ctx: KitCtx, image: ImageRef | undefined, slot: number, fit: string | undefined, w = 1080, ratio = fit ?? '4:3'): string {
-  const style = css({ width: '100%', display: 'block' })
-  if (image?.src) return `<img src="${esc(ctx.img(image, fit, w))}" alt="" style="${style}">`
+  // Reserve the fitted box during loading on the editor canvas. The intrinsic
+  // ratio takes over once decoded; published HTML keeps its original styling.
+  const fitted = ctx.hints && image?.src ? fit?.match(/^([1-9]\d*):([1-9]\d*)$/) : null
+  const style = css({ width: '100%', display: 'block', height: fitted ? 'auto' : undefined })
+  const dimensions = fitted ? ` width="${fitted[1]}" height="${fitted[2]}"` : ''
+  if (image?.src) return `<img src="${esc(ctx.img(image, fit, w))}" alt=""${dimensions} style="${style}">`
   if (ctx.hints) return `<img src="${placeholder(ratio, `图片 ${slot + 1}`)}" data-slot="${slot}" alt="" style="${style}">`
   return ''
 }

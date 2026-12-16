@@ -5,7 +5,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { createInterface } from 'node:readline'
+import { awaitPortableReadiness } from './readiness'
 import process from 'node:process'
 
 async function freePort() {
@@ -47,30 +47,33 @@ export async function exercisePortable(
   const origin = `http://127.0.0.1:${port}`
   const env: NodeJS.ProcessEnv = { ...process.env, API_PORT: String(port) }
   for (const key of Object.keys(env)) {
-    if (/^(?:AI_|WECHAT_|NODE_(?:PATH|OPTIONS)$|DATA_DIR$)/i.test(key)) delete env[key]
+    if (/^(?:AI_|WECHAT_|XIUMI_|NODE_(?:PATH|OPTIONS)$|DATA_DIR$)/i.test(key)) delete env[key]
   }
   if (data !== undefined) env.DATA_DIR = resolve(data)
-  const child = spawn(executable, [], { cwd: launchCwd, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  env.XIUMI_SKIP_ENV_FILES = '1'
+  const version = JSON.parse(await readFile(join(unpacked, 'app', 'package.json'), 'utf8')).version
+  const expectedData = data === undefined ? join(unpacked, 'app', 'data') : resolve(data)
+  const child = spawn(executable, [], { cwd: launchCwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const startup = new AbortController()
+  const timeout = setTimeout(() => startup.abort(new Error('Packaged EXE did not establish its verified loopback listener')), 12_000)
+  let diagnostics = ''
+  const capture = (chunk: Buffer) => { diagnostics = (diagnostics + chunk.toString('utf8')).slice(-4096) }
+  child.stdout.on('data', capture)
+  child.stderr.on('data', capture)
+  const onExit = (code: number | null, signal: string | null) => startup.abort(new Error(`Packaged EXE exited before ready (${code ?? signal})`))
+  const onError = (error: Error) => startup.abort(error)
+  child.once('exit', onExit).once('error', onError)
   try {
-    await new Promise<void>((done, reject) => {
-      const lines = createInterface({ input: child.stdout })
-      const timeout = setTimeout(() => finish(new Error('Packaged EXE did not announce its loopback listener')), 12_000)
-      const onExit = () => finish(new Error('Packaged EXE exited before ready'))
-      const onError = () => finish(new Error('Could not start the packaged EXE'))
-      function finish(error?: Error) {
-        clearTimeout(timeout)
-        child.off('exit', onExit).off('error', onError)
-        lines.close()
-        if (error) reject(error)
-        else done()
-      }
-      lines.on('line', line => {
-        if (line.startsWith(`XIUMI AI Studio API ${origin} `)) finish()
-      })
-      child.once('exit', onExit).once('error', onError)
-    })
+    try {
+      await awaitPortableReadiness({ port, dataDir: expectedData, version, signal: startup.signal })
+    } catch (error) {
+      throw new Error(`${String(startup.signal.reason ?? error)}\n${diagnostics}`, { cause: error })
+    } finally {
+      clearTimeout(timeout)
+    }
     await provide(origin, join(unpacked, 'app', 'dist', 'index.html'))
   } finally {
+    child.off('exit', onExit).off('error', onError)
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit')
       try {

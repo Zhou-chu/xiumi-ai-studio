@@ -107,6 +107,15 @@ const expand = (v: string) => {
   return [t, r, b, l]
 }
 
+/** Radius shorthand can describe four distinct corners on each axis. */
+function radiusAxes(value: string): string[][] | null {
+  const axes = value.split('/')
+  if (axes.length > 2) return null
+  const groups = axes.map((axis) => axis.trim().split(/\s+/))
+  if (groups.some((tokens) => tokens.length > 4 || tokens.some((token) => !/^(?:0(?:\.0+)?|(?:\d+(?:\.\d+)?|\.\d+)(?:[a-z]+|%))$/i.test(token)))) return null
+  return groups.map(([tl, tr = tl, br = tl, bl = tr]) => [tl, tr, br, bl])
+}
+
 /** 外壳样式拆到多块时：上内边距/上边框/上圆角只留给第一块，下方的只留给最后一块 */
 function pieceStyle(style: string, first: boolean, last: boolean): string {
   const decls = new Map<string, string>()
@@ -127,9 +136,12 @@ function pieceStyle(style: string, first: boolean, last: boolean): string {
     decls.set('border-left', border).set('border-right', border).set('border-top', border).set('border-bottom', border)
   }
   const radius = decls.get('border-radius')
-  if (radius) {
-    const r = radius.split(/\s+/)[0]
-    decls.set('border-radius', `${first ? r : 0} ${first ? r : 0} ${last ? r : 0} ${last ? r : 0}`)
+  const axes = radius ? radiusAxes(radius) : null
+  if (axes) {
+    const outer = axes.map(([tl, tr, br, bl]) => [
+      first ? tl : '0', first ? tr : '0', last ? br : '0', last ? bl : '0',
+    ].join(' '))
+    decls.set('border-radius', outer.join(' / '))
   }
   if (!first) for (const k of ['padding-top', 'margin-top']) if (decls.has(k)) decls.set(k, '0')
   if (!last) for (const k of ['padding-bottom', 'margin-bottom']) if (decls.has(k)) decls.set(k, '0')
@@ -166,6 +178,12 @@ const SPLIT_MIN = 20_000
 function shellOk(el: Element) {
   if (!['section', 'div'].includes(el.tagName.toLowerCase())) return false
   const st = el.getAttribute('style') ?? ''
+  // Cannot safely redistribute cascade-dependent radius values or corner overrides.
+  if (/(^|;)\s*border-[a-z-]+-radius\s*:/i.test(st)) return false
+  for (const declaration of splitDecls(st)) {
+    const match = /^\s*border-radius\s*:\s*(.*)$/i.exec(declaration)
+    if (match && !radiusAxes(match[1])) return false
+  }
   if (/transform|display:\s*(inline-)?grid|box-shadow|border-(style|width|color|image)\s*:/i.test(st)) return false
   if (/(^|;)\s*(height|max-height)\s*:\s*\d/i.test(st)) return false
   if (/background(-image)?\s*:[^;]*url\(/i.test(st) && !/background-repeat\s*:\s*repeat(-y)?\s*(;|!|$)|background\s*:[^;]*\brepeat-y\b/i.test(st)) return false
@@ -400,6 +418,31 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
     }
     return 15
   }
+  const isBlock = (el: Element) => /^(p|section|h[1-6]|blockquote|ul|ol|table|figure|img)$/i.test(el.tagName) || !!el.querySelector('img')
+  const visitChildren = (parent: Element) => {
+    const nodes = Array.from(parent.childNodes)
+    const hasLooseText = nodes.some(node => node.nodeType === 3 && node.textContent?.trim())
+    let loose = ''
+    const flush = () => {
+      const prose = loose.replace(/\s+/g, ' ').trim()
+      if (prose) lines.push(prose)
+      loose = ''
+    }
+    for (const node of nodes) {
+      if (node.nodeType === 3) {
+        loose += node.textContent ?? ''
+      } else if (node.nodeType === 1) {
+        const child = node as Element
+        if (hasLooseText && !isBlock(child) && /^(a|b|br|code|em|i|span|strong|sub|sup|u)$/i.test(child.tagName)) {
+          loose += child.tagName.toLowerCase() === 'br' ? ' ' : child.textContent ?? ''
+        } else {
+          flush()
+          leaf(child)
+        }
+      }
+    }
+    flush()
+  }
   const seen = new Set<Element>()
   const leaf = (el: Element) => {
     // 只处理“段落级”元素：p、标题、或没有块级子元素的 section
@@ -432,14 +475,23 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
       return
     }
     if (tag === 'table') {
-      const rows = Array.from(el.querySelectorAll('tr')).map((tr) => Array.from(tr.children).map((c) => text(c).replace(/\|/g, '/')))
+      const own = (child: Element) => child.parentElement?.closest('table') === el
+      const caption = Array.from(el.children).find((child) => child.tagName.toLowerCase() === 'caption')
+      const label = text(caption ?? null)
+      if (label) lines.push(label)
+      const rows = Array.from(el.querySelectorAll('tr')).filter(own).map((tr) => Array.from(tr.cells).map((cell) => {
+        const content = cell.cloneNode(true) as Element
+        content.querySelectorAll('table').forEach((nested) => nested.remove())
+        return text(content).replace(/\|/g, '/')
+      })).filter(row => row.length > 0)
       if (rows.length) lines.push([`| ${rows[0].join(' | ')} |`, `| ${rows[0].map(() => '---').join(' | ')} |`, ...rows.slice(1).map((r) => `| ${r.join(' | ')} |`)].join('\n'))
+      // Keep the photos and nested tables once, in document order.
+      el.querySelectorAll('table, img').forEach((child) => { if (own(child)) leaf(child) })
       seen.add(el)
       return
     }
-    const blockKids = Array.from(el.children).filter((c) => /^(p|section|h[1-6]|blockquote|ul|ol|table|figure|img)$/i.test(c.tagName) || c.querySelector('img'))
-    if (blockKids.length && !/^h[1-6]$/.test(tag)) {
-      for (const c of Array.from(el.children)) leaf(c)
+    if (Array.from(el.children).some(isBlock) && !/^h[1-6]$/.test(tag)) {
+      visitChildren(el)
       return
     }
     el.querySelectorAll('img').forEach((img) => leaf(img))
@@ -451,11 +503,11 @@ export function articleToMarkdown(a: ImportedArticle): { markdown: string; image
     else if (tag === 'li') lines.push(`- ${t}`)
     else lines.push(heading ? `## ${t}` : t)
   }
-  for (const c of Array.from(contentLayer(a.root).layer.children)) leaf(c)
+  visitChildren(contentLayer(a.root).layer)
   // 单独一行的章节序号（“01”）并入后面的标题；与文章标题重复的标题去掉
   const merged = lines.filter((l, i) => {
     if (/^## \d{1,2}$/.test(l)) return false
-    return !(i > 0 && l.startsWith('## ') && a.title.startsWith(l.slice(3)))
+    return !(i > 0 && l.startsWith('## ') && a.title === l.slice(3))
   })
   return { markdown: merged.join('\n\n'), images: [...new Set(images)] }
 }
