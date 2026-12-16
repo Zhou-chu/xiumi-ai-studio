@@ -174,3 +174,36 @@ it('preserves URL spacing while compacting comma lists and prioritizing uppercas
 it('keeps SVG adjacent decimals, signed exponents and trailing decimal points legible', () => {
   expect(slimPath('M.25.5 L1e-1 2. Z')).toBe('M.25.5.1 2Z')
 })
+
+it('preserves figure commands across closepath, curves and mixed line directions', () => {
+  const paths = [
+    ['M2 3 H10 V11 C12 13 14 15 16 17 S18 19 20 21 Q22 23 24 25 T26 27 Z', 'M2 3H10V11C12 13 14 15 16 17S18 19 20 21Q22 23 24 25T26 27Z'],
+    ['M2 3 4 5 6 7', 'M2 3 6 7'],
+    ['M1 1 L2 1 L1 1', 'M1 1 2 1 1 1'],
+    ['M1 2 H3 L4 5', 'M1 2H3L4 5'],
+  ]
+  for (const [original, expected] of paths) expect(slimPath(original), original).toBe(expected)
+})
+
+it.each(['', 'M', 'M1 2L3', 'M1 2Z4', 'L1 2', 'M1 2 Q1 2 3'])(
+  'does not rewrite an empty or incomplete SVG path (%s)', path => {
+    expect(slimPath(path)).toBeNull()
+  },
+)
+
+it('omits empty declarations but leaves quoted semicolons in CSS values', () => {
+  expect(slimStyle('; no-colon; padding: ; color: #FF0; font-family: "A;B"; ;'))
+    .toBe('color:#ff0;font-family:"A;B"')
+  expect(slimStyle('margin: 0px; border-color:rgb(999,0,0)')).toBe('margin:0;border-color:#f00')
+})
+
+it('keeps independent SVG paint and unhandled paths intact when other style bytes are saved', () => {
+  const original = '<section style=" "><svg><path/><path d="M1 2A1 1 0 0 0 3 4"/><rect fill="red"/><rect fill="blue"/></svg></section>'
+  // Whitespace makes compaction useful without relying on parser tag expansion.
+  const doc = parse(slimHtml(original.replace('<svg>', '<svg style="display: block; margin: 0px 0px 0px 0px               ">'), parse).html)
+  expect(doc.querySelector('section')?.hasAttribute('style')).toBe(false)
+  expect(doc.querySelector('path')?.getAttribute('d')).toBeNull()
+  expect(doc.querySelectorAll('path')[1]?.getAttribute('d')).toBe('M1 2A1 1 0 0 0 3 4')
+  expect([...doc.querySelectorAll('svg > rect')].map(rect => rect.getAttribute('fill'))).toEqual(['red', 'blue'])
+  expect(slimHtml('<img src=a>', parse).html).toBe('<img src=a>')
+})
